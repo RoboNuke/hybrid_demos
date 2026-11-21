@@ -1,0 +1,25 @@
+# 9. square_add_mlp with ResFiT's warm-up: the acting noise's std per dim from the MLP (data/var_mlps/square_residual.pt,
+# on the agent's observation, sent units) in the train phase only; the warm-up the method's U(+-0.2) about 0 and target
+# smoothing 0.05 (r units). 200k env steps.
+base:
+  - _foundation.yaml
+
+wandb:
+  group: square_add_mlp_resfitwarm
+
+trainer:
+  total_timesteps: 200000
+
+additive_residual:
+  enabled: true
+
+residual_noise:
+  mode: mlp
+  mlp:
+    path: data/var_mlps/square_residual.pt
+    input: residual
+
+ddpg:
+  train_noise:
+    scale: registered
+    target_scale: 0.05

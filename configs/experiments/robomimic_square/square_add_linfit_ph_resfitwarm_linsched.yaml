@@ -1,0 +1,37 @@
+# square_add_linfit_ph with a linear noise schedule on the training noise: x 1 until 75k env steps, x 0.05 from 150k.
+# Additive (ResFiT's scale, reach and clamp), the acting noise's std fitted on the 200 robomimic Square PH demos
+# (data/robomimic_square_ph_200: a dataset the base never trained on), every dim. R2 per dim
+# [0.422, 0.630, 0.435, 0.742, 0.071, 0.524].
+# The notebook's slice fit (data_analysis/demo_residual_analysis.ipynb cell 6: the std of executed - base in 50 slices of
+# |base| per dim, weighted by count, linear, each set on its own slices; base bc_resfit_square_a0, SEED 0), sent units,
+# s = |a1 |b| + a0| per dim; ResFiT's warm-up (the method's U(+-0.2) about 0) and target smoothing (0.05, r units).
+# 200k env steps.
+base:
+  - _foundation.yaml
+
+wandb:
+  group: square_add_linfit_ph_resfitwarm_linsched
+
+trainer:
+  total_timesteps: 200000
+
+additive_residual:
+  enabled: true
+
+residual_noise:
+  mode: linear
+  linear:
+    a1: [-0.088641, 0.110637, -0.116699, 0.172789, 0.046033, 0.226159]
+    a0: [0.263418, 0.16783, 0.266132, 0.025454, 0.044936, 0.073423]
+
+ddpg:
+  train_noise:
+    scale: registered
+    target_scale: 0.05
+    schedule: linear
+    schedule_kwargs:
+      # the acting noise x 1 until 75k env steps, then down linearly to x 0.05 at 150k, held to the end (200k); the
+      # target smoothing is not scaled
+      begin_step: 75000
+      end_step: 150000
+      min_multiplier: 0.05

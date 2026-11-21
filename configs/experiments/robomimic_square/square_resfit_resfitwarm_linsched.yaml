@@ -1,0 +1,23 @@
+# ResFiT (square_resfit: additive, ResFiT's scale, reach and clamp, warm-up U(+-0.2) about 0, then N(0, 0.05) in r units)
+# with a linear noise schedule on the training noise: x 1 until 75k env steps, x 0.05 from 150k. 200k env steps.
+base:
+  - _foundation.yaml
+
+wandb:
+  group: square_resfit_resfitwarm_linsched
+
+trainer:
+  total_timesteps: 200000
+
+additive_residual:
+  enabled: true
+
+ddpg:
+  train_noise:
+    schedule: linear
+    schedule_kwargs:
+      # the acting noise x 1 until 75k env steps, then down linearly to x 0.05 at 150k, held to the end (200k); the
+      # target smoothing is not scaled
+      begin_step: 75000
+      end_step: 150000
+      min_multiplier: 0.05

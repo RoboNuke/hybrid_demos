@@ -1,0 +1,37 @@
+# square_add_linfit_untrained with a linear noise schedule on the training noise: x 1 until 75k env steps, x 0.05 from 150k.
+# Additive (ResFiT's scale, reach and clamp), the acting noise's std fitted on the 15 MH demos the base's BC never
+# trained on (its test split: split_episodes(300, 300, 0.05, 42)), every dim. R2 per dim
+# [0.297, 0.829, 0.503, 0.586, 0.112, 0.583].
+# The notebook's slice fit (data_analysis/demo_residual_analysis.ipynb cell 6: the std of executed - base in 50 slices of
+# |base| per dim, weighted by count, linear, each set on its own slices; base bc_resfit_square_a0, SEED 0), sent units,
+# s = |a1 |b| + a0| per dim; ResFiT's warm-up (the method's U(+-0.2) about 0) and target smoothing (0.05, r units).
+# 200k env steps.
+base:
+  - _foundation.yaml
+
+wandb:
+  group: square_add_linfit_untrained_resfitwarm_linsched
+
+trainer:
+  total_timesteps: 200000
+
+additive_residual:
+  enabled: true
+
+residual_noise:
+  mode: linear
+  linear:
+    a1: [0.102491, 0.406773, 0.265288, 0.730812, -0.24034, 0.277884]
+    a0: [0.191674, 0.145712, 0.165833, 0.020844, 0.084179, 0.051638]
+
+ddpg:
+  train_noise:
+    scale: registered
+    target_scale: 0.05
+    schedule: linear
+    schedule_kwargs:
+      # the acting noise x 1 until 75k env steps, then down linearly to x 0.05 at 150k, held to the end (200k); the
+      # target smoothing is not scaled
+      begin_step: 75000
+      end_step: 150000
+      min_multiplier: 0.05

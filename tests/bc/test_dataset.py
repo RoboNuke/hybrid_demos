@@ -10,7 +10,7 @@ import pyarrow.parquet as pq
 import pytest
 import torch
 
-from my_project.bc.dataset import WindowedSplit, load_lerobot, split_episodes
+from my_project.bc.dataset import WindowedSplit, load_lerobot, split_episode_files, split_episodes
 from my_project.models.diffusion_policy import MinMaxNormalizer
 
 OBS_DIM, ACT_DIM = 3, 2
@@ -146,3 +146,36 @@ def test_impossible_splits_raise():
         split_episodes(100, 101, 0.05, seed=0)
     with pytest.raises(ValueError, match="unused"):
         split_episodes(100, 99, 0.05, seed=0)  # 99 + ceil(4.95)=5 > 100
+
+
+def write_episode_files(root, lengths, names):
+    """One parquet per episode, episode ``i`` in the file ``names[i]`` (names need not follow the episode order)."""
+    (root / "data" / "chunk-000").mkdir(parents=True)
+    for episode, (length, name) in enumerate(zip(lengths, names)):
+        table = pa.table({
+            "episode_index": pa.array([episode] * length, pa.int64()),
+            "frame_index": pa.array(list(range(length)), pa.int64()),
+            "observation.state": pa.array([[0.0] * OBS_DIM] * length, pa.list_(pa.float32(), OBS_DIM)),
+            "action": pa.array([[0.0] * ACT_DIM] * length, pa.list_(pa.float32(), ACT_DIM)),
+        })
+        pq.write_table(table, root / "data" / "chunk-000" / name)
+    return root
+
+
+def test_the_split_files_are_the_episodes_split_episodes_draws_in_episode_index_order(tmp_path):
+    names = [f"ep_{k}.parquet" for k in (5, 0, 3, 1, 4, 2)]  # file names out of episode order
+    root = write_episode_files(tmp_path, [3] * 6, names)
+    for num_demos in (None, 4):
+        parts = split_episode_files(str(root), num_demos, 0.2, 7)
+        train, test = split_episodes(6, num_demos, 0.2, 7)
+        by_episode = [str((root / "data" / "chunk-000" / n).resolve()) for n in names]
+        assert parts["train"] == sorted(by_episode[i] for i in train)
+        assert parts["test"] == sorted(by_episode[i] for i in test)
+        assert sorted(parts["train"] + parts["test"] + parts["unused"]) == sorted(by_episode)
+    assert len(split_episode_files(str(root), 4, 0.2, 7)["unused"]) == 1  # 4 train + ceil(0.8) = 1 test of 6
+
+
+def test_split_files_refuse_a_file_with_more_than_one_episode(tmp_path):
+    root = write_dataset(tmp_path, [3, 3])  # both episodes in one file
+    with pytest.raises(ValueError, match="one episode per file"):
+        split_episode_files(str(root), None, 0.5, 0)

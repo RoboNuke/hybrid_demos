@@ -36,7 +36,7 @@ from typing import Dict, Optional, Tuple
 import numpy as np
 import torch
 
-__all__ = ["Demonstrations", "load_lerobot", "WindowedSplit", "split_episodes"]
+__all__ = ["Demonstrations", "load_lerobot", "WindowedSplit", "split_episodes", "split_episode_files"]
 
 
 @dataclass
@@ -164,6 +164,28 @@ def split_episodes(
         )
     return np.sort(order[:num_demos]), np.sort(order[num_demos : num_demos + num_test])
 
+
+def split_episode_files(directory: str, num_demos: Optional[int], test_split: float, seed: int) -> Dict[str, list]:
+    """The dataset's parquet files by what :func:`split_episodes` made of them -- ``train`` (the episodes BC trained
+    on), ``test`` (its held-out test set), ``unused`` (drawn into neither, when ``num_demos`` is below the dataset) --
+    each a sorted list of resolved paths. :func:`split_episodes` indexes the episodes in ``episode_index`` order, as
+    :func:`load_lerobot` lays them out; one episode per file."""
+    import pyarrow.parquet as pq
+
+    files, root = _parquet_files(directory)
+    by_index = {}
+    for path in files:
+        ids = np.unique(pq.read_table(path, columns=["episode_index"]).column("episode_index").to_numpy())
+        if len(ids) != 1:
+            raise ValueError(f"{path} holds episodes {ids.tolist()}: split_episode_files takes one episode per file")
+        if int(ids[0]) in by_index:
+            raise ValueError(f"{root}: episode {int(ids[0])} is in both {by_index[int(ids[0])]} and {path}")
+        by_index[int(ids[0])] = str(Path(path).resolve())
+    ordered = [by_index[i] for i in sorted(by_index)]
+    train, test = split_episodes(len(ordered), num_demos, test_split, seed)
+    taken = set(train.tolist()) | set(test.tolist())
+    return {"train": sorted(ordered[i] for i in train), "test": sorted(ordered[i] for i in test),
+            "unused": sorted(ordered[i] for i in range(len(ordered)) if i not in taken)}
 
 class WindowedSplit:
     """The windows of a subset of episodes, as normalized tensors on ``device``.

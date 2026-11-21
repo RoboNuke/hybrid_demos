@@ -1,0 +1,29 @@
+# Additive (ResFiT's scale, reach and clamp), the acting noise's std per dim from whichever fit has the higher R2: the
+# 300 MH demos' (all of them) or the 15 the base never trained on. R2 MH / untrained: x 0.771 / 0.297, y 0.912 / 0.829,
+# z 0.732 / 0.503, rx 0.367 / 0.586, ry 0.146 / 0.112, rz 0.558 / 0.583: MH on x, y, z, ry, untrained on rx, rz.
+# The notebook's slice fit (data_analysis/demo_residual_analysis.ipynb cell 6: the std of executed - base in 50 slices of
+# |base| per dim, weighted by count, linear, each set on its own slices; base bc_resfit_square_a0, SEED 0), sent units,
+# s = |a1 |b| + a0| per dim; ResFiT's warm-up (the method's U(+-0.2) about 0) and target smoothing (0.05, r units).
+# 200k env steps.
+base:
+  - _foundation.yaml
+
+wandb:
+  group: square_add_linfit_best_mh_untrained
+
+trainer:
+  total_timesteps: 200000
+
+additive_residual:
+  enabled: true
+
+residual_noise:
+  mode: linear
+  linear:
+    a1: [0.084165, 0.151686, 0.082746, 0.730812, -0.071596, 0.277884]
+    a0: [0.058134, 0.048313, 0.05498, 0.020844, 0.020399, 0.051638]
+
+ddpg:
+  train_noise:
+    scale: registered
+    target_scale: 0.05
