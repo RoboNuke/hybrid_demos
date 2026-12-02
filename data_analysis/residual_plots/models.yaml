@@ -1,7 +1,12 @@
-# The diffusion-policy bases and their demo datasets, for data_analysis/demo_residual_analysis.ipynb's cell 2: copy an
-# entry's task_name, dataset, model_run and model_checkpoint into TASK_NAME, DATASET, MODEL_RUN and MODEL_CHECKPOINT
-# (paths are relative to the repo root: DATASET = REPO / "<dataset>", MODEL_RUN = REPO / "<model_run>").
+# The diffusion-policy bases and their demo datasets, for data_analysis/demo_residual_analysis.ipynb's cell 2: set
+# TASK_NAME to an entry's name, and the notebook reads the rest from it (paths are relative to the repo root: DATASET =
+# REPO / "<dataset>", MODEL_RUN = REPO / "<model_run>").
 #
+#   dataset            the base's own demo dataset, the one its BC trained on (bc.dataset), so the EPISODES sets
+#                      "trained" / "untrained" split it by the base's BC split
+#   extra_datasets     EXTRA_DATASETS: other demo datasets of the same task and columns, none the base trained on, each
+#                      an EPISODES set by its name here: {name: {dataset: <folder>, colour: <its SET_COLOURS colour>}};
+#                      missing or {}: none
 #   status             finished / training / queued (a training base's checkpoint is its best so far)
 #   base_success_rate  the base's best rollout success during BC training (50 episodes), the checkpoint's
 #   env                the task id; action_dim the action's width (ACTION_NAMES, ACTION_COLOURS, ACTION_SCALE and
@@ -88,7 +93,86 @@ robomimic_square:
   action_scale: [50.0, 50.0, 50.0, 28.64788975654116, 28.64788975654116, 28.64788975654116, 1.0]
   action_units: [mm, mm, mm, deg, deg, deg, unit]
   bc_config: configs/experiments/resfit_square/bc_resfit_square.yaml
+  extra_datasets:
+    ph: {dataset: data/robomimic_square_ph_200, colour: "#e377c2"}  # robomimic's 200 proficient-human demos
+    # the 300 MH demos with every frame whose demo x action (mm) is in a band masked out of BC's loss
+    # (scripts/filter_demos.py); the notebook leaves the masked frames out
+    abs_offset: {dataset: data/robomimic_square_mh_300_abs_offset, colour: "#8c564b"}  # 7 < x < 14 masked
+    mag_offset: {dataset: data/robomimic_square_mh_300_mag_offset, colour: "#bcbd22"}  # 7 < |x| < 14 masked
+    mid: {dataset: data/robomimic_square_mh_300_mid, colour: "#7f7f7f"}  # -3.5 < x < 3.5 masked
   wandb_run: hur/resfit_validation/jx10lamh
+
+# robomimic_square's base retrained on the 300 MH demos with every frame whose demo x action is in 7 < x < 14 mm masked out
+# of the loss (configs/experiments/resfit_square/bc_square_abs_offset.yaml); its dataset's masked frames are left out here,
+# mh_full is the same demos with every frame (the masked ones too)
+robomimic_square_abs_offset:
+  task_name: robomimic_square_abs_offset
+  dataset: data/robomimic_square_mh_300_abs_offset
+  model_run: runs/resfit_validation/bc_square_abs_offset/bc_square_abs_offset_a0
+  model_checkpoint: actor_chkpt_best_success_rate.pt
+  phases: null
+  rot6d_columns: null
+  relative_to_ee: null
+  status: finished
+  base_success_rate: 0.64
+  env: Robosuite-Square-LowDim-v0
+  action_dim: 7
+  action_names: [x, y, z, rx, ry, rz, gripper]
+  action_scale: [50.0, 50.0, 50.0, 28.64788975654116, 28.64788975654116, 28.64788975654116, 1.0]
+  action_units: [mm, mm, mm, deg, deg, deg, unit]
+  bc_config: configs/experiments/resfit_square/bc_square_abs_offset.yaml
+  extra_datasets:
+    ph: {dataset: data/robomimic_square_ph_200, colour: "#e377c2"}  # robomimic's 200 proficient-human demos
+    mh_full: {dataset: data/robomimic_square_mh_300, colour: "#17becf"}  # every frame, the masked ones too
+  wandb_run: hur/resfit_validation/g5zk8rnz
+
+# robomimic_square's base retrained on the 300 MH demos with every frame whose demo x action is in 7 < |x| < 14 mm masked out
+# of the loss (configs/experiments/resfit_square/bc_square_mag_offset.yaml); its dataset's masked frames are left out here,
+# mh_full is the same demos with every frame (the masked ones too)
+robomimic_square_mag_offset:
+  task_name: robomimic_square_mag_offset
+  dataset: data/robomimic_square_mh_300_mag_offset
+  model_run: runs/resfit_validation/bc_square_mag_offset/bc_square_mag_offset_a0
+  model_checkpoint: actor_chkpt_best_success_rate.pt
+  phases: null
+  rot6d_columns: null
+  relative_to_ee: null
+  status: finished
+  base_success_rate: 0.52
+  env: Robosuite-Square-LowDim-v0
+  action_dim: 7
+  action_names: [x, y, z, rx, ry, rz, gripper]
+  action_scale: [50.0, 50.0, 50.0, 28.64788975654116, 28.64788975654116, 28.64788975654116, 1.0]
+  action_units: [mm, mm, mm, deg, deg, deg, unit]
+  bc_config: configs/experiments/resfit_square/bc_square_mag_offset.yaml
+  extra_datasets:
+    ph: {dataset: data/robomimic_square_ph_200, colour: "#e377c2"}  # robomimic's 200 proficient-human demos
+    mh_full: {dataset: data/robomimic_square_mh_300, colour: "#17becf"}  # every frame, the masked ones too
+  wandb_run: hur/resfit_validation/7lfw3iv0
+
+# robomimic_square's base retrained on the 300 MH demos with every frame whose demo x action is in -3.5 < x < 3.5 mm masked
+# out of the loss (configs/experiments/resfit_square/bc_square_mid.yaml); its dataset's masked frames are left out here,
+# mh_full is the same demos with every frame (the masked ones too)
+robomimic_square_mid:
+  task_name: robomimic_square_mid
+  dataset: data/robomimic_square_mh_300_mid
+  model_run: runs/resfit_validation/bc_square_mid/bc_square_mid_a0
+  model_checkpoint: actor_chkpt_best_success_rate.pt
+  phases: null
+  rot6d_columns: null
+  relative_to_ee: null
+  status: finished
+  base_success_rate: 0.54
+  env: Robosuite-Square-LowDim-v0
+  action_dim: 7
+  action_names: [x, y, z, rx, ry, rz, gripper]
+  action_scale: [50.0, 50.0, 50.0, 28.64788975654116, 28.64788975654116, 28.64788975654116, 1.0]
+  action_units: [mm, mm, mm, deg, deg, deg, unit]
+  bc_config: configs/experiments/resfit_square/bc_square_mid.yaml
+  extra_datasets:
+    ph: {dataset: data/robomimic_square_ph_200, colour: "#e377c2"}  # robomimic's 200 proficient-human demos
+    mh_full: {dataset: data/robomimic_square_mh_300, colour: "#17becf"}  # every frame, the masked ones too
+  wandb_run: hur/resfit_validation/5ybqikrj
 
 dexmg_boxcleanup:
   task_name: dexmg_boxcleanup
@@ -154,13 +238,16 @@ dexmg_coffee:
   bc_config: configs/experiments/resfit_coffee/bc_resfit_coffee.yaml
   wandb_run: hur/resfit_validation/hnqydo4z
 
-# FurnitureBench one_leg: the scaled_ablation residual's base and demos (the source pkls carry the phase tags). The action
+# FurnitureBench one_leg: the scaled_ablation residual's base and demos. The full task's dataset is the base's own
+# (physic_aligned_tcp_300, collected before the pkls carried env data: the notebook ends its episodes at the pkl's
+# reward step); the phase entries take physic_aligned_tcp_300_envdata, a second scripted collection whose pkls carry
+# the phase tags, which the base never trained on. The action
 # is action.abs, 10 wide: the EE target's position (m, x 1000 for mm), its rotation as rot6d (6; rot6d_columns turns it
 # into roll, pitch, yaw, 3 wide, x 180 / pi for degrees), the gripper
 
 furniture_one_leg:  # the full task
   task_name: furniture_one_leg
-  dataset: data/physic_aligned_tcp_300_envdata
+  dataset: data/physic_aligned_tcp_300
   model_run: runs/hybrid_demo_furniture/obs-fix_true-jacobian_50demos/obs-fix_true-jacobian_50demos_a0
   model_checkpoint: actor_chkpt_best_success_rate.pt
   phases: null
@@ -181,6 +268,8 @@ furniture_one_leg:  # the full task
   action_units_euler: [mm, mm, mm, deg, deg, deg, unit]
   bc_config: configs/experiments/obs-fix_true-jacobian/bc_obs-fix_true-jacobian_50demos.yaml
   wandb_run: hur/hybrid_demo_furniture/occ5eqly
+  extra_datasets:
+    envdata: {dataset: data/physic_aligned_tcp_300_envdata, colour: "#e377c2"}  # the second 300 scripted demos
 
 furniture_one_leg_insert:  # the insert phase alone
   task_name: furniture_one_leg_insert

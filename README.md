@@ -335,6 +335,11 @@ python scripts/make_raw_demos.py --config configs/experiments/scaled_residual/re
     --dataset data/physic_aligned_tcp_300 --out data/scaled_residual_v3/raw_demos.pt
 ```
 
+`--split train|test|unused` keeps only that part of the base's BC split of its own dataset (`bc.dataset`'s
+`split_episode_files`): `--split test` the episodes the base never trained on, e.g. for `ddpg.actor_demo_transitions`.
+`--num_episodes N` keeps N of the remaining episodes, drawn at random without replacement (`--episode_seed`, default 0):
+`--split train --num_episodes 15` 15 of the episodes the base trained on.
+
 `configs/experiments/ResFiT/` is ResFiT (Ankile et al. 2025, arXiv:2509.19301) on one_leg: the method file
 `configs/methods/resfit.yaml` (its residual, learner, memory and networks, unchanged) chained after
 `configs/base/fb_one_leg.yaml`, plus one_leg's own values. The actor is a deterministic residual, `0.1 tanh(mu)`, with
@@ -453,6 +458,14 @@ recorded MuJoCo state in the task's env and reads the observation and success th
         --task_name Robosuite-Square-LowDim-v0
     python scripts/import_robomimic.py --hdf5 data/dexmimicgen/two_arm_coffee.hdf5 --out data/dexmg_coffee_1000 \
         --task_name Robosuite-Coffee-LowDim-v0 --replay --max_demos 1000
+
+A copy of a dataset with every frame whose action column `--dim` (times `--scale`, plot units) is in a band masked
+out of BC's loss (`scripts/filter_demos.py`, no sim): `low < v < high` (`|v|` with `--magnitude`). Every frame is kept;
+each parquet gains a `loss_mask` column (1 trained on, 0 masked) for `bc.loss_mask_key: loss_mask`, and the analysis
+notebook drops the masked frames:
+
+    python scripts/filter_demos.py --dataset data/robomimic_square_mh_300 --out data/robomimic_square_mh_300_abs_offset \
+        --dim 0 --scale 50 --low 7 --high 14
 
 Then per task (`<t>` one of can, square, boxcleanup, cansort, coffee): the base, its raw demo episodes, the residual
 (`residual_resfit_<t>.yaml`: 3 agents in one process) and one watcher per agent:
@@ -832,6 +845,7 @@ when `trainer.learner` is `diffusion_bc`.
 | `bc.dataset` | str \| null | `null` | the demo dataset directory (`record.dataset_dir`); required for a BC run |
 | `bc.obs_key` | str | `observation.state` | parquet column with the per-frame observation vector |
 | `bc.action_key` | str | `action` | parquet column with the per-frame action vector |
+| `bc.loss_mask_key` | str or null | null | parquet column of per-frame 0 / 1: a 0 frame's action is left out of the loss of every window whose label holds it (its observation is still an input; `scripts/filter_demos.py` writes `loss_mask`); null: every frame counts |
 | `bc.num_demos` | int \| null | `50` | training episodes, drawn at random (seeded by `experiment.seed`); `null`: every episode |
 | `bc.test_split` | float | `0.05` | test episodes = ceil(`test_split` × `num_demos`), drawn from the episodes not trained on; with every episode in use, that many are held out of them |
 | `bc.batch_size` | int | `256` | windows per gradient step |
@@ -848,6 +862,7 @@ when `trainer.learner` is `diffusion_bc`.
 | `bc.rollout_progress` | bool | `false` | show each rollout's progress (a tqdm bar of episode steps out of `eval.num_rollouts` x the episode length; an episode that ends early adds its unused steps) and print its success rate when it ends |
 | `bc.max_hours` | float | `null` | stop after this many hours of wall-clock training (checked after each epoch, after its checkpoints); `null`: no limit |
 | `bc.stop_success_rate` | float | `null` | stop after the first rollout whose success rate is above this (its checkpoint saved first, as the best one); needs rollouts (`bc.rollout_every` > 0); `null`: no success limit |
+| `bc.stop_success_drops` | int | `null` | stop after this many rollouts in a row whose success rate is each below the rollout before (2: two consecutive decreases); `actor_chkpt_best_success_rate.pt` holds the best up to then; needs rollouts; `null`: never |
 | `bc.save_only_best_ckpt` | bool | `false` | keep only `actor_chkpt_best_success_rate.pt`, on disk and in wandb: written at the first rollout, then overwritten only when a rollout beats the best success rate (no last, periodic or best-test-loss checkpoints); needs `bc.rollout_every` > 0 |
 | `bc.normalization` | str | `per_dim` | how obs and actions are scaled to [-1, 1] from the demos' min / max: `per_dim` gives every dim its own range (robust-rearrangement's); `per_unit` gives every dim of one physical unit one shared range, taken over the observation and the action together -- positions (EE, parts, obstacle, the action's target), rot6d, linear velocity, angular velocity, finger width, gripper command (`families.obs_units` / `action_units`) -- so near-constant dims stay near-constant; furniture FBAbs tasks only. Either way a dim (unit) whose range is below `MinMaxNormalizer.NARROW_RANGE` (1e-4: constant up to float noise) gets `[mid - 1, mid + 1]` and maps to ~0, never noise stretched over [-1, 1] |
 | `bc.normalize_action` | bool | `true` | `false`: the action is used as it is, never rescaled -- its range is fixed at [-1, 1] (`MinMaxNormalizer.fit_identity`), so normalizing is the identity and a zero output is the zero action (the FBRel interface: hold the EE). Every demo action must lie in [-1, 1] (training raises naming the dims that leave it) unless `model.actor.clip_sample` is off, when it may take any value. Not with `bc.normalization: per_unit` |

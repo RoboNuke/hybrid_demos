@@ -179,3 +179,26 @@ def test_split_files_refuse_a_file_with_more_than_one_episode(tmp_path):
     root = write_dataset(tmp_path, [3, 3])  # both episodes in one file
     with pytest.raises(ValueError, match="one episode per file"):
         split_episode_files(str(root), None, 0.5, 0)
+
+
+def test_a_loss_mask_follows_each_label_steps_frame(tmp_path):
+    root = write_dataset(tmp_path / "ds", [12, 9])
+    path = root / "data" / "chunk-000" / "file-000.parquet"
+    table = pq.read_table(path)
+    mask = (np.arange(table.num_rows) % 3 != 0).astype(np.float32)
+    pq.write_table(table.append_column("loss_mask", pa.array(mask)), path)
+    assert load_lerobot(str(root), "observation.state", "action").loss_mask is None
+    demos = load_lerobot(str(root), "observation.state", "action", "loss_mask")
+    assert torch.equal(demos.loss_mask, torch.from_numpy(mask))
+    split = WindowedSplit(demos, np.arange(2), MinMaxNormalizer(OBS_DIM, ACT_DIM),
+                          n_obs_steps=2, horizon=5, action_horizon=3, device="cpu")
+    index = torch.arange(len(split))
+    out = split.windows(index)
+    labels = split._frames(index)[:, 1:6]  # the label steps' rows, edge padding included
+    assert torch.equal(out["action_mask"], torch.from_numpy(mask)[labels])
+    assert "action_mask" not in WindowedSplit(load_lerobot(str(root), "observation.state", "action"), np.arange(2),
+                                              MinMaxNormalizer(OBS_DIM, ACT_DIM), n_obs_steps=2, horizon=5,
+                                              action_horizon=3, device="cpu").windows(index)
+    pq.write_table(table.append_column("loss_mask", pa.array(mask * 2)), path)
+    with pytest.raises(ValueError, match="other than 0 and 1"):
+        load_lerobot(str(root), "observation.state", "action", "loss_mask")

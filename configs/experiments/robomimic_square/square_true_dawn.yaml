@@ -1,0 +1,90 @@
+# DAWN (Ma et al. 2026, arXiv:2602.10539; Algorithm 1, Table 5, Appendix B) in every setting but the networks' capacity,
+# which stays TD3's (2 x 1024 ReLU). Phase 1: the first 20k env steps (20k rows per agent) every env runs the base alone
+# (r = 0 stored: progressive exploration's neutral action until step 20k, then the policy on every step), no training;
+# phase 2: SAC, critic and actor updated together from the first update (no critic-only warm-up). DAWN's SAC: twin
+# critics (min), gamma 0.97, 1-step targets, batch 1024, every learning rate 1e-4, alpha from 0.01 learned toward -|A|,
+# tau 0.01, update-to-data 0.25 (one gradient step every 4 env steps, one env per agent), the actor every step, a 1M
+# memory, no weight decay or gradient clipping, LayerNorm in the critic only, the actor's last layer near zero (0.01
+# gain) with a state-dependent log std tanh-bounded to [-5, 2] (Policy Decorator's code, which DAWN runs on). No demos
+# in either batch. Not given by DAWN, kept as every other Square condition: the residual's reach (r in [-1, 1] times
+# 0.11, TD3's; Square has no DAWN lambda), the demo-fitted frozen input normalizer, time-outs ending the target. 200k
+# env steps.
+base:
+  - _foundation.yaml
+
+# 2 agents of one env each, as the other local Square runs
+experiment:
+  num_agents: 2
+
+task:
+  cfg:
+    scene:
+      num_envs: 2
+
+wandb:
+  group: square_true_dawn
+  tags:
+    - square
+    - dawn_comp
+
+trainer:
+  learner: sac
+  total_timesteps: 200000
+
+additive_residual:
+  enabled: true
+  # SAC's r is tanh-squashed to [-1, 1]; 0.11 gives TD3's reach (its r in [-0.1, 0.1] times scale_fraction 1.1)
+  scale_fraction: 0.11
+
+sac:
+  discount_factor: 0.97
+  n_step: 1
+  batch_size: 1024
+  polyak: 0.01
+  actor_lr: 1.0e-4
+  critic_lr: 1.0e-4
+  entropy_lr: 1.0e-4
+  weight_decay: 0.0
+  grad_norm_clip: 0.0
+  num_critics: 2
+  critic_subset: 2
+  actor_q_reduction: min
+  # one gradient step every 4 env steps: update-to-data 0.25 per agent (one env each), the actor on every one
+  gradient_steps: 1
+  update_every: 4
+  policy_delay: 1
+  learning_starts_rows: 20000
+  learn_entropy: true
+  initial_entropy_value: 0.01
+  target_entropy: null
+  backup_entropy: true
+  # phase 1: the base alone until env step 20k (share 0), the policy on every env from step 20001 (H = 1)
+  progressive_exploration_start: 20000
+  progressive_exploration_steps: 1
+  random_timesteps: 0
+  bootstrap_time_limits: false
+  state_preprocessor: demo
+  demo_transitions: data/resfit_square/raw_demos.pt
+  demo_storage: sample
+  # no demos in any batch: a window past the run's end (the package refuses an empty window while demo_transitions
+  # is set, and the frozen normalizer needs the file), so demo rows are never sampled
+  demo_sampling_start: 1000000000
+  demo_sampling_end: 1000000001
+  demo_batch_shared: false
+  save_memory_with_checkpoints: false
+  cuda_graph: true
+
+memory:
+  memory_size: 1000000
+
+# TD3's capacity (2 x 1024 ReLU, PyTorch's default init); DAWN's normalization and heads
+model:
+  actor:
+    layer_norm: false
+    output_init_scale: 0.01
+    use_state_dependent_std: true
+    log_std_bound: tanh
+    min_log_std: -5.0
+    max_log_std: 2.0
+  critic:
+    layer_norm: true

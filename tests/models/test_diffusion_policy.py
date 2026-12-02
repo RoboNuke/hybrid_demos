@@ -56,6 +56,33 @@ def test_loss_is_the_reference_compute_loss():
     assert torch.allclose(ours, ref) and torch.equal(parts["bc_loss"], ours.detach())
 
 
+def test_a_loss_mask_averages_over_the_steps_left_in():
+    policy = make().train()
+    nobs, naction = torch.randn(B, 2, OBS_DIM), torch.randn(B, 8, ACT_DIM)
+    torch.manual_seed(7)
+    full, _ = policy.compute_loss(nobs, naction)
+    torch.manual_seed(7)
+    ones, _ = policy.compute_loss(nobs, naction, torch.ones(B, 8))
+    assert torch.allclose(ones, full)
+
+    mask = torch.zeros(B, 8)
+    mask[0, :3], mask[2, 5] = 1.0, 1.0
+    torch.manual_seed(7)
+    ours, parts = policy.compute_loss(nobs, naction, mask)
+    torch.manual_seed(7)
+    noise = torch.randn(naction.shape)
+    timesteps = torch.randint(0, policy.train_noise_scheduler.config.num_train_timesteps, (B,)).long()
+    noisy = policy.train_noise_scheduler.add_noise(naction, noise, timesteps)
+    torch.manual_seed(7)
+    torch.randn(naction.shape), torch.randint(0, 20, (B,))
+    pred = policy.model(noisy, timesteps, global_cond=nobs.float())
+    kept = mask.bool()
+    assert torch.allclose(ours, (pred - noise)[kept].pow(2).mean()) and torch.equal(parts["bc_loss"], ours.detach())
+    torch.manual_seed(7)
+    none, _ = policy.compute_loss(nobs, naction, torch.zeros(B, 8))
+    assert none.item() == 0.0
+
+
 def reference_normalized_action(policy, nobs, prev_naction, warmstart_timestep):
     """robust-rearrangement's DiffusionPolicy._normalized_action, minus the policy object."""
     B = nobs.shape[0]

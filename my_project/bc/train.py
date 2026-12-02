@@ -19,8 +19,8 @@ gradient-step count, to one wandb run (``experiment.num_agents`` must be 1):
   ``epoch_mean_return``, ``n_success``, ``n_rollouts``, plus the package eval summary under
   ``rollout/``.
 
-Training stops early after ``bc.max_hours`` of wall-clock time, or after the first rollout above
-``bc.stop_success_rate``, if set.
+Training stops early after ``bc.max_hours`` of wall-clock time, after the first rollout above
+``bc.stop_success_rate``, or after ``bc.stop_success_drops`` rollouts in a row each below the one before, if set.
 
 Checkpoints go to ``<run dir>/checkpoints/`` and each one is uploaded to the run's files as
 it is written (same name, so a rewrite replaces it): ``actor_chkpt_last.pt`` every epoch,
@@ -170,7 +170,7 @@ def _train(args, overrides, setup, app_launcher) -> int:
     device = torch.device(args.device if getattr(args, "device", None) else "cuda:0")
 
     # ------------------------------------------------------------------ data
-    demos = load_lerobot(bc.dataset, bc.obs_key, bc.action_key)
+    demos = load_lerobot(bc.dataset, bc.obs_key, bc.action_key, bc.loss_mask_key)
     train_eps, test_eps = split_episodes(demos.num_episodes, bc.num_demos, bc.test_split, seed)
     used = demos.frames_of(np.concatenate([train_eps, test_eps]))
     policy = DiffusionPolicy(actor_cfg, demos.obs_dim, demos.action_dim).to(device)
@@ -322,6 +322,7 @@ def _train(args, overrides, setup, app_launcher) -> int:
     stopper = EarlyStopper(bc.early_stop_patience, bc.early_stop_smooth)
     best_test_loss, best_success_rate = math.inf, 0.0
     saved_best = False
+    last_rate, drops = None, 0  # bc.stop_success_drops: the previous rollout's success rate, decreases in a row
     global_step = 0
     print(
         f"[train_bc] {num_epochs} epochs x {bc.steps_per_epoch} steps, batch {bc.batch_size}; "
@@ -337,7 +338,7 @@ def _train(args, overrides, setup, app_launcher) -> int:
             for _ in range(bc.steps_per_epoch):
                 batch = train_data.batch(bc.batch_size)
                 optimizer.zero_grad(set_to_none=True)
-                loss, parts = policy.compute_loss(batch["obs"], batch["action"])
+                loss, parts = policy.compute_loss(batch["obs"], batch["action"], batch.get("action_mask"))
                 loss.backward()
                 grad_norm = torch.nn.utils.clip_grad_norm_(params, max_norm=max_norm)
                 optimizer.step()
@@ -365,7 +366,7 @@ def _train(args, overrides, setup, app_launcher) -> int:
                 with torch.no_grad():
                     for _ in range(test_batches):
                         batch = test_data.batch(bc.batch_size)
-                        loss, parts = policy.compute_loss(batch["obs"], batch["action"])
+                        loss, parts = policy.compute_loss(batch["obs"], batch["action"], batch.get("action_mask"))
                         test_sum += loss
                         for k, v in parts.items():
                             test_parts[k] = test_parts.get(k, 0.0) + v
@@ -384,6 +385,8 @@ def _train(args, overrides, setup, app_launcher) -> int:
                     )
                     policy.reset()
                     rate = float(epoch_log["success_rate"])
+                    drops = drops + 1 if last_rate is not None and rate < last_rate else 0
+                    last_rate = rate
                     # only-best keeps a checkpoint from the first rollout on, even at 0%
                     first = bc.save_only_best_ckpt and not saved_best
                     if rate > best_success_rate or first:
@@ -435,6 +438,10 @@ def _train(args, overrides, setup, app_launcher) -> int:
             )
             if stop:
                 print(f"[train_bc] early stop at epoch {epoch + 1}", flush=True)
+                break
+            if bc.stop_success_drops is not None and drops >= bc.stop_success_drops:
+                print(f"[train_bc] {drops} rollouts in a row each below the one before (bc.stop_success_drops) at "
+                      f"epoch {epoch + 1}; best {100 * best_success_rate:.1f}%", flush=True)
                 break
             if is_eval and reached:
                 print(f"[train_bc] success {float(epoch_log['success_rate']):.2f} > bc.stop_success_rate "

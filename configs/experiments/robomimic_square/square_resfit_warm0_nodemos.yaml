@@ -1,0 +1,36 @@
+# square_resfit_warm0 (ResFiT, base-only warm-up: warmup_noise.scale 0, 10k rows per agent) with no demos in any batch:
+# a demo window past the run's end, so the critics and the actor train on online rows only (DAWN's setting). The
+# demo file stays only for the frozen input normalizer (state_preprocessor: demo), as in every other condition. 200k
+# env steps.
+base:
+  - _foundation.yaml
+
+# 2 agents of one env each, as the other local Square runs
+experiment:
+  num_agents: 2
+
+task:
+  cfg:
+    scene:
+      num_envs: 2
+
+wandb:
+  group: square_resfit_warm0_nodemos
+  tags:
+    - square
+    - dawn_comp
+
+trainer:
+  total_timesteps: 200000
+
+additive_residual:
+  enabled: true
+
+ddpg:
+  # no demos in any batch: a window past the run's end (the package refuses an empty window while demo_transitions
+  # is set, and the frozen normalizer needs the file), so demo rows are never sampled
+  demo_sampling_start: 1000000000
+  demo_sampling_end: 1000000001
+  demo_batch_shared: false
+  warmup_noise:
+    scale: 0.0

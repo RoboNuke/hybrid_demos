@@ -227,12 +227,13 @@ class DiffusionPolicy(nn.Module):
 
     # ------------------------------------------------------------------ training
     def compute_loss(
-        self, nobs: torch.Tensor, naction: torch.Tensor
+        self, nobs: torch.Tensor, naction: torch.Tensor, mask: Optional[torch.Tensor] = None
     ) -> Tuple[torch.Tensor, Dict[str, torch.Tensor]]:
         """The denoising loss on a normalized batch.
 
-        ``nobs``: ``(B, n_obs_steps, obs_dim)``; ``naction``: ``(B, horizon, action_dim)``.
-        Returns the scalar loss and its detached parts for logging.
+        ``nobs``: ``(B, n_obs_steps, obs_dim)``; ``naction``: ``(B, horizon, action_dim)``; ``mask``: ``(B, horizon)``,
+        0 where a step's action is left out of the loss (``bc.loss_mask_key``), the mean over the steps left in (0 if
+        none is); None: every step. Returns the scalar loss and its detached parts for logging.
         """
         noise = torch.randn(naction.shape, device=naction.device)
         timesteps = torch.randint(
@@ -251,7 +252,11 @@ class DiffusionPolicy(nn.Module):
             target = naction
         else:  # v_prediction
             target = self.train_noise_scheduler.get_velocity(naction, noise, timesteps)
-        loss = F.mse_loss(prediction, target)
+        if mask is None:
+            loss = F.mse_loss(prediction, target)
+        else:
+            per_step = (prediction - target).pow(2).mean(dim=-1)
+            loss = (per_step * mask).sum() / mask.sum().clamp(min=1.0)
         return loss, {"bc_loss": loss.detach()}
 
     # ------------------------------------------------------------------ inference

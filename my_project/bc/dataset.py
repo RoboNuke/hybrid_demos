@@ -49,6 +49,9 @@ class Demonstrations:
     episode_starts: torch.Tensor
     episode_lengths: torch.Tensor
     source: str
+    #: ``(N,)`` 1 where a frame's action counts in the loss, 0 where it is masked out (``bc.loss_mask_key``);
+    #: None: every frame counts
+    loss_mask: Optional[torch.Tensor] = None
 
     @property
     def num_episodes(self) -> int:
@@ -85,11 +88,11 @@ def _parquet_files(directory: str) -> Tuple[list, str]:
     return files, str(root)
 
 
-def load_lerobot(directory: str, obs_key: str, action_key: str) -> Demonstrations:
+def load_lerobot(directory: str, obs_key: str, action_key: str, mask_key: Optional[str] = None) -> Demonstrations:
     import pyarrow.parquet as pq
 
     files, root = _parquet_files(directory)
-    columns = ["episode_index", "frame_index", obs_key, action_key]
+    columns = ["episode_index", "frame_index", obs_key, action_key] + ([mask_key] if mask_key is not None else [])
     tables = []
     for path in files:
         names = pq.read_schema(path).names
@@ -97,7 +100,7 @@ def load_lerobot(directory: str, obs_key: str, action_key: str) -> Demonstration
         if missing:
             raise KeyError(
                 f"{path} has no column(s) {missing} (bc.obs_key={obs_key!r}, "
-                f"bc.action_key={action_key!r}); columns: {names}"
+                f"bc.action_key={action_key!r}, bc.loss_mask_key={mask_key!r}); columns: {names}"
             )
         tables.append(pq.read_table(path, columns=columns))
 
@@ -105,9 +108,15 @@ def load_lerobot(directory: str, obs_key: str, action_key: str) -> Demonstration
     frame = np.concatenate([t.column("frame_index").to_numpy() for t in tables])
     obs = np.concatenate([_stack(t, obs_key) for t in tables]).astype(np.float32)
     action = np.concatenate([_stack(t, action_key) for t in tables]).astype(np.float32)
+    mask = None
+    if mask_key is not None:
+        mask = np.concatenate([t.column(mask_key).to_numpy() for t in tables]).astype(np.float32)
+        if not np.isin(mask, (0.0, 1.0)).all():
+            raise ValueError(f"{root}: bc.loss_mask_key={mask_key!r} holds values other than 0 and 1")
 
     order = np.lexsort((frame, episode))  # episode-major, frames in order
     episode, frame, obs, action = episode[order], frame[order], obs[order], action[order]
+    mask = None if mask is None else mask[order]
     ids, starts, lengths = np.unique(episode, return_index=True, return_counts=True)
     expected = np.concatenate([np.arange(n) for n in lengths])
     if not np.array_equal(frame, expected):
@@ -122,6 +131,7 @@ def load_lerobot(directory: str, obs_key: str, action_key: str) -> Demonstration
         episode_starts=torch.from_numpy(starts.astype(np.int64)),
         episode_lengths=torch.from_numpy(lengths.astype(np.int64)),
         source=root,
+        loss_mask=None if mask is None else torch.from_numpy(mask),
     )
 
 
@@ -237,6 +247,7 @@ class WindowedSplit:
             self._obs = normalizer.normalize(demos.obs.to(self.device), "obs")
             # per frame for the absolute action; per window (below) for the EE frame
             self._action = normalizer.normalize(demos.action.to(self.device), "action") if action_frame == "absolute" else None
+        self._loss_mask = None if demos.loss_mask is None else demos.loss_mask.to(self.device)
         self._steps = torch.arange(self.sequence_length, device=self.device)
         self._normalizer = normalizer
         #: ``action_frame: ee_at_obs``: every window's label, raw units (normalized per batch, so
@@ -271,14 +282,18 @@ class WindowedSplit:
 
     def windows(self, index: torch.Tensor) -> Dict[str, torch.Tensor]:
         """``obs`` ``(B, n_obs_steps, obs_dim)`` and ``action`` ``(B, horizon, A)``, normalized
-        (``A``: the network's action, 7 for ``action_frame: ee_at_obs``)."""
+        (``A``: the network's action, 7 for ``action_frame: ee_at_obs``); with a loss mask also ``action_mask``
+        ``(B, horizon)``, each label step's frame's (a padded step its edge frame's)."""
         frames = self._frames(index)
         first_action = self.n_obs_steps - 1
         if self.window_actions is not None:
             action = self._normalizer.normalize(self.window_actions[index], "action")
         else:
             action = self._action[frames[:, first_action : first_action + self.horizon]]
-        return {"obs": self._obs[frames[:, : self.n_obs_steps]], "action": action}
+        out = {"obs": self._obs[frames[:, : self.n_obs_steps]], "action": action}
+        if self._loss_mask is not None:
+            out["action_mask"] = self._loss_mask[frames[:, first_action : first_action + self.horizon]]
+        return out
 
     def batch(self, batch_size: int) -> Dict[str, torch.Tensor]:
         """The next ``batch_size`` windows of a shuffled pass; reshuffles when one ends."""

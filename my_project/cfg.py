@@ -761,6 +761,9 @@ class BCCfg:
     obs_key: str = "observation.state"
     #: parquet column holding the per-frame action vector
     action_key: str = "action"
+    #: parquet column of per-frame 0 / 1: a 0 frame's action adds nothing to the loss of any window whose label holds
+    #: it (its observation is still an input; scripts/filter_demos.py writes ``loss_mask``); null: every frame counts
+    loss_mask_key: Optional[str] = None
     #: training demonstrations, drawn at random from the dataset (seeded by experiment.seed);
     #: null: every episode
     num_demos: Optional[int] = 50
@@ -800,6 +803,9 @@ class BCCfg:
     #: stop after the first rollout whose success rate is above this (its checkpoint saved first, as the best one);
     #: null: no success limit
     stop_success_rate: Optional[float] = None
+    #: stop after this many rollouts in a row whose success rate is each below the rollout before (2: two
+    #: consecutive decreases); actor_chkpt_best_success_rate.pt holds the best up to then. null: never
+    stop_success_drops: Optional[int] = None
     #: keep (and upload to wandb) only actor_chkpt_best_success_rate.pt: written at the first
     #: rollout, then overwritten only when a rollout's success rate beats the best so far. No
     #: last / periodic / best-test-loss checkpoints. Needs rollouts (bc.rollout_every > 0)
@@ -895,6 +901,9 @@ class BCCfg:
             raise ValueError(f"bc.stop_success_rate must be in [0, 1) or null, got {self.stop_success_rate}")
         if self.stop_success_rate is not None and self.rollout_every <= 0:
             raise ValueError("bc.stop_success_rate needs rollouts (bc.rollout_every > 0)")
+        if self.stop_success_drops is not None and (self.stop_success_drops < 1 or self.rollout_every <= 0):
+            raise ValueError(f"bc.stop_success_drops must be >= 1 and needs rollouts (bc.rollout_every > 0), got "
+                             f"{self.stop_success_drops}")
         if self.num_demos is not None and self.num_demos < 1:
             raise ValueError(f"bc.num_demos must be >= 1 or null, got {self.num_demos}")
         if not 0.0 < self.test_split < 1.0:

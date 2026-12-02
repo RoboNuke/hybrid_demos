@@ -37,7 +37,7 @@ import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 import torch
 
@@ -174,8 +174,16 @@ def main(argv=None) -> int:
     parser.add_argument("--config", required=True, help="the residual experiment (its base_policy section)")
     parser.add_argument("--dataset", default=None, help="the demo dataset (default: the base run's bc.dataset)")
     parser.add_argument("--out", required=True, help="the raw demo file to write (the experiment's demo_transitions)")
+    parser.add_argument("--split", default=None, choices=("train", "test", "unused"),
+                        help="only the episodes of this part of the base's BC split (bc.dataset split_episode_files: "
+                             "train what it trained on, test its held-out ones); the dataset must be the base's own")
+    parser.add_argument("--num_episodes", type=int, default=None,
+                        help="only this many episodes, drawn at random (without replacement) from the dataset's (or "
+                             "--split's) episodes")
+    parser.add_argument("--episode_seed", type=int, default=0, help="the seed of --num_episodes' draw")
     args = parser.parse_args(argv)
-    data = build_raw_demos(_config(args.config), args.dataset)
+    data = build_raw_demos(_config(args.config), args.dataset, split=args.split, num_episodes=args.num_episodes,
+                           episode_seed=args.episode_seed)
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     torch.save(data, out)
@@ -187,10 +195,13 @@ def main(argv=None) -> int:
     return 0
 
 
-def build_raw_demos(cfg: Any, dataset: Any = None, device: Any = "cpu") -> Dict[str, Any]:
+def build_raw_demos(cfg: Any, dataset: Any = None, device: Any = "cpu", split: Optional[str] = None,
+                    num_episodes: Optional[int] = None, episode_seed: int = 0) -> Dict[str, Any]:
     """The raw demo file's content (``{format, episodes, meta}``, the module docstring) for ``cfg`` (:func:`_config`'s:
     the base_policy section, the seed, the task, the wandb entity) from ``dataset`` (default: the base run's
-    ``bc.dataset``); the base plans on ``device``, everything returned on the CPU."""
+    ``bc.dataset``); ``split`` (train / test / unused) keeps only that part of the base's BC split of its own dataset;
+    ``num_episodes`` keeps that many of the remaining episodes, drawn at random by ``episode_seed``;
+    the base plans on ``device``, everything returned on the CPU."""
     import numpy as np
     import pandas as pd
     from omegaconf import OmegaConf
@@ -201,8 +212,27 @@ def build_raw_demos(cfg: Any, dataset: Any = None, device: Any = "cpu") -> Dict[
 
     rc = cfg.base_policy
     base_dir = base_run_dir(cfg)
-    bc = OmegaConf.load(resolved_config_path(base_dir)).bc
+    resolved = OmegaConf.load(resolved_config_path(base_dir))
+    bc = resolved.bc
     dataset = Path(dataset).expanduser() if dataset else Path(bc.dataset).expanduser()
+    keep = None
+    if split is not None:
+        from my_project.bc.dataset import split_episode_files
+
+        if dataset.resolve() != Path(bc.dataset).expanduser().resolve():
+            raise ValueError(f"--split {split}: the base trained on {bc.dataset}, not {dataset}; its split says nothing "
+                             "about another dataset")
+        keep = set(split_episode_files(str(dataset), bc.num_demos, float(bc.test_split), int(resolved.experiment.seed))[split])
+        if not keep:
+            raise ValueError(f"--split {split}: the base's BC split of {dataset} has no {split} episodes")
+    if num_episodes is not None:
+        import random
+
+        pool = sorted(keep) if keep is not None else sorted(
+            str(Path(p).resolve()) for p in glob.glob(str(dataset / "data" / "**" / "*.parquet"), recursive=True))
+        if not 0 < num_episodes <= len(pool):
+            raise ValueError(f"--num_episodes {num_episodes}: must be in [1, {len(pool)}] (the episodes to draw from)")
+        keep = set(random.Random(episode_seed).sample(pool, num_episodes))
     policy = load_base_policy(base_dir, rc.base_checkpoint, device)
 
     def plan(states: torch.Tensor) -> torch.Tensor:
@@ -227,6 +257,8 @@ def build_raw_demos(cfg: Any, dataset: Any = None, device: Any = "cpu") -> Dict[
         states = torch.tensor(np.stack(frame[str(bc.obs_key)].values), dtype=torch.float32)
         labels = torch.tensor(np.stack(frame[str(bc.action_key)].values), dtype=torch.float32)
         key = str(Path(path).resolve())
+        if keep is not None and key not in keep:
+            continue
         source = sources.get(key)
         if success_frames.get(key) is not None:
             # a robomimic / DexMimicGen episode (its success frame recorded in episodes.jsonl): the dataset's actions are
@@ -256,7 +288,8 @@ def build_raw_demos(cfg: Any, dataset: Any = None, device: Any = "cpu") -> Dict[
             "termination_terms": {k: torch.tensor(v[:T], dtype=torch.bool) for k, v in data["termination_terms"].items()},
         })
     meta = {"fingerprint": raw_fingerprint(rc, policy, dataset, cfg.task_name, cfg.wandb.entity), "episodes": len(episodes), "skipped": skipped,
-            "dart_rows": dart_rows, "seed": cfg.seed}
+            "dart_rows": dart_rows, "seed": cfg.seed, "split": split,
+            "num_episodes": num_episodes, "episode_seed": episode_seed if num_episodes is not None else None}
     return {"format": RAW_FORMAT, "episodes": episodes, "meta": meta}
 
 

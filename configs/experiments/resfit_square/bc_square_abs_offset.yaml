@@ -1,0 +1,52 @@
+# bc_resfit_square's base on the 300 MH demos with every frame whose demo x action is in 7 < x < 14 mm masked out of the
+# loss (data/robomimic_square_mh_300_abs_offset: scripts/filter_demos.py --dim 0 --scale 50); its observations still inputs.
+# Trained until two rollouts in a row are each below the one before, the best rollout's checkpoint kept.
+#   python scripts/train_bc.py --config configs/experiments/resfit_square/bc_square_abs_offset.yaml --headless
+base: _foundation.yaml
+
+wandb:
+  project: resfit_validation
+  group: bc_square_abs_offset
+
+task:
+  cfg:
+    scene:
+      num_envs: 50
+
+trainer:
+  learner: diffusion_bc
+  total_timesteps: 100000
+  write_interval: 100
+  checkpoint_interval: 10000
+
+bc:
+  dataset: data/robomimic_square_mh_300_abs_offset
+  loss_mask_key: loss_mask
+  stop_success_rate: null
+  stop_success_drops: 2
+
+# bc_resfit_square's model
+model:
+  architecture: diffusion_unet
+  actor:
+    horizon: 16
+    n_obs_steps: 1
+    action_horizon: 8
+    num_diffusion_iters: 100
+    beta_schedule: squaredcos_cap_v2
+    prediction_type: epsilon
+    clip_sample: true
+    inference_steps: 16
+    warm_start: true
+    warm_start_timestep: 50
+    obs_clip: 3.0
+    down_dims:
+      - 256
+      - 512
+      - 1024
+    diffusion_step_embed_dim: 256
+    kernel_size: 5
+    n_groups: 8
+
+hpc:
+  train_script: scripts/train_bc.py

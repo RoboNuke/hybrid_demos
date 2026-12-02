@@ -19,6 +19,21 @@
 #   square_resfit_resfitwarm_linsched, square_add_linfit_untrained_resfitwarm_linsched,
 #   square_add_linfit_ph_resfitwarm_linsched  square_resfit / the untrained / the PH linfit, ResFiT's warm-up, the training
 #                                     noise x 1 until 75k, linearly to x 0.05 at 150k (ddpg.train_noise.schedule); 200k
+#   square_add_linfit_untrained_linfitwarm3_linsched  the untrained linfit's _linsched with the fit as the warm-up too:
+#                                     uniform about the midpoint, std 3 s (half width 3 sqrt(3) s); 200k
+#   square_add_linfit_untrained_linfitwarm196_linsched  the same, the warm-up's std 1.96 s (half width 1.96 sqrt(3) s)
+#   square_scaled_linfit_untrained_resfitwarm_linsched  scaled (square_scaled_fixed's), the untrained linfit's std
+#                                     added in the sent action (scaled_units sent), the warm-up U(1 +- 0.2), the schedule; 200k
+#   square_scaled_rlinfit_untrained_resfitwarm_linsched  the same, the std in r units from a line fitted in multiplier
+#                                     space (the untrained 15, under-floor slices left out), times the base (scaled_units r)
+#   square_add_linfit_untrained_linfitwarm196_linsched_actoronline  the 1.96 warm-up run, the actor on online rows only
+#                                     (no symmetric sampling for the policy: demo_batch_shared false); the critics as before
+#   square_add_linfit_untrained_linfitwarm196_linsched_actordemo_untrained / _actordemo_ph / _actordemo_trained  the same,
+#                                     the actor's demo half from the 15 untrained MH demos / the 200 PH demos / the 285 the
+#                                     base trained on (ddpg.actor_demo_transitions);
+#                                     the critics keep the 300 MH demos
+#   square_add_linfit_untrained_linfitwarm196_linsched_actordemo_trained15  the same, the actor's demo half from 15 random
+#                                     episodes of the 285 (make_raw_demos.py --split train --num_episodes 15)
 # Everything here but the noise is shared; the gripper is the base's in every condition (drop_columns). The critics' target smoothing keeps ResFiT's std, never clipped (target_clip
 # 1e6) in every condition.
 base:

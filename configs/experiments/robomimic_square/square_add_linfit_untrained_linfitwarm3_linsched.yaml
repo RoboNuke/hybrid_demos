@@ -1,0 +1,39 @@
+# square_add_linfit_untrained_resfitwarm_linsched with the linear fit as the warm-up too: the warm-up noise uniform
+# about the action range's midpoint (ResFiT's center and distribution), its std 3 x the fitted s per dim: half
+# width 3 sqrt(3) s (residual_noise.warmup_scale; a uniform's std is its half width / sqrt(3)) instead of ResFiT's
+# fixed 0.2 (r units). Everything else the same: the training noise the fitted std x 1 until 75k env steps, x 0.05
+# from 150k; target smoothing 0.05 (r units). 200k env steps.
+base:
+  - _foundation.yaml
+
+wandb:
+  group: square_add_linfit_untrained_linfitwarm3_linsched
+
+trainer:
+  total_timesteps: 200000
+
+additive_residual:
+  enabled: true
+
+residual_noise:
+  mode: linear
+  linear:
+    a1: [0.102491, 0.406773, 0.265288, 0.730812, -0.24034, 0.277884]
+    a0: [0.191674, 0.145712, 0.165833, 0.020844, 0.084179, 0.051638]
+  # the warm-up's uniform half width 3 sqrt(3) x s, so its std is 3 s
+  warmup_scale: 5.196152
+
+ddpg:
+  warmup_noise:
+    scale: registered
+    target_scale: 0.05
+  train_noise:
+    scale: registered
+    target_scale: 0.05
+    schedule: linear
+    schedule_kwargs:
+      # the acting noise x 1 until 75k env steps, then down linearly to x 0.05 at 150k, held to the end (200k); the
+      # target smoothing is not scaled
+      begin_step: 75000
+      end_step: 150000
+      min_multiplier: 0.05

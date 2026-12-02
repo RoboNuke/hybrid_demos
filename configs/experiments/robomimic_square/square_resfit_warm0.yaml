@@ -1,0 +1,29 @@
+# ResFiT (square_resfit) with a base-only warm-up (DAWN, Ma et al. 2026, arXiv:2602.10539): the warm-up steps send the
+# base's action with r = 0 (warmup_noise.scale 0) instead of U(+-0.2). 200k env steps.
+base:
+  - _foundation.yaml
+
+# 2 agents of one env each, as the other local Square runs
+experiment:
+  num_agents: 2
+
+task:
+  cfg:
+    scene:
+      num_envs: 2
+
+wandb:
+  group: square_resfit_warm0
+  tags:
+    - square
+    - dawn_comp
+
+trainer:
+  total_timesteps: 200000
+
+additive_residual:
+  enabled: true
+
+ddpg:
+  warmup_noise:
+    scale: 0.0

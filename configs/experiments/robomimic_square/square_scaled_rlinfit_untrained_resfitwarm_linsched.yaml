@@ -1,0 +1,48 @@
+# Scaled (as square_scaled_fixed: sent = r * base, r in [-1, 3] from 1, unclamped), the acting noise in r units, times the
+# base: sent = (r_det + e) * base, e ~ N(0, s), s = |a1 |b| + a0| per dim in r units, fitted in multiplier space on
+# the 15 MH demos the base's BC never trained on (r = executed / base, 1 under the 0.01 floor, clamped to [-1, 3]; the
+# demo residual notebook's slice fit, RESIDUAL_SPACE scaled, the slices holding frames under the floor left out). The
+# scaled ResFiT warm-up (square_scaled_fixed's, multiplier units): uniform +-0.2 about 1; the target smoothing 0.05
+# (multiplier units). The linear noise schedule on the training noise: x 1 until 75k env steps, x 0.05 from 150k.
+# 200k env steps.
+base:
+  - _foundation.yaml
+
+wandb:
+  group: square_scaled_rlinfit_untrained_resfitwarm_linsched
+
+trainer:
+  total_timesteps: 200000
+
+multiply_residual:
+  enabled: true
+  invert_floor: [0.01]
+
+residual_noise:
+  mode: linear
+  linear:
+    a1: [-1.841861, -2.032934, -2.015378, -14.391991, -7.289832, -3.596353]
+    a0: [1.481873, 1.48308, 1.467987, 1.413425, 1.321189, 1.296203]
+  scaled_units: r
+
+ddpg:
+  action_range:
+    - -1.0
+    - 3.0
+  warmup_noise:
+    scale: 0.2
+    target_scale: 0.05
+  train_noise:
+    scale: registered
+    target_scale: 0.05
+    schedule: linear
+    schedule_kwargs:
+      # the acting noise x 1 until 75k env steps, then down linearly to x 0.05 at 150k, held to the end (200k); the
+      # target smoothing is not scaled
+      begin_step: 75000
+      end_step: 150000
+      min_multiplier: 0.05
+
+model:
+  actor:
+    output_bias: 0.0

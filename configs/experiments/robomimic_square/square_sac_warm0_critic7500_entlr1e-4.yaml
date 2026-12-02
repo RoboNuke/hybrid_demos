@@ -1,0 +1,89 @@
+# SAC in place of square_resfit_warm0's TD3, every TD3 setting kept (critics, discount, n-step, batch, learning rates,
+# update rate, memory, networks, input normalizer, the residual's reach); only the temperature is DAWN's (Ma et al. 2026,
+# arXiv:2602.10539): alpha starts at 0.01, learned toward the target entropy -|A|. SAC's own settings (no TD3
+# counterpart), chosen each: the log std Policy Decorator's, the temperature's LR 1e-3, the entropy backed up, no
+# critic-only warm-up. The warm-up base-only: the first
+# 10k env steps (10k rows per agent) every env runs the base alone (r = 0 stored: progressive exploration's neutral
+# action until step 10k, then the policy on every step), no update before 10k rows per agent. No demos in either batch.
+# Critic-first variant: the critics start at 7.5k rows per agent (still base-only data), the actor and the temperature
+# at env step 10k (policy_learning_starts), so 2.5k env steps x 4 = 10k critic-only updates by the hand-off, as
+# TD3's critic_warmup_updates 10000. The temperature's LR 1e-4 (10x below square_sac_warm0_critic7500's 1e-3). 200k env steps.
+base:
+  - _foundation.yaml
+
+# 2 agents of one env each, as the other local Square runs
+experiment:
+  num_agents: 2
+
+task:
+  cfg:
+    scene:
+      num_envs: 2
+
+wandb:
+  group: square_sac_warm0_critic7500_entlr1e-4
+  tags:
+    - square
+    - dawn_comp
+
+trainer:
+  learner: sac
+  total_timesteps: 200000
+
+additive_residual:
+  enabled: true
+  # SAC's r is tanh-squashed to [-1, 1]; 0.11 gives TD3's reach (its r in [-0.1, 0.1] times scale_fraction 1.1)
+  scale_fraction: 0.11
+
+sac:
+  # TD3's (configs/methods/resfit.yaml)
+  discount_factor: 0.99
+  n_step: 3
+  batch_size: 256
+  polyak: 0.005
+  actor_lr: 1.0e-6
+  critic_lr: 1.0e-4
+  weight_decay: 0.01
+  grad_norm_clip: 1.0
+  num_critics: 10
+  critic_subset: 2
+  actor_q_reduction: mean
+  gradient_steps: 4
+  update_every: 1
+  policy_delay: 4
+  # the critics from 7.5k rows per agent (one env each: env step 7.5k), the actor and temperature from env step 10k
+  learning_starts_rows: 7500
+  policy_learning_starts: 10000
+  bootstrap_time_limits: false
+  # the temperature, DAWN's: alpha from 0.01, learned toward -|A| (null)
+  learn_entropy: true
+  initial_entropy_value: 0.01
+  target_entropy: null
+  # chosen for SAC (TD3 has none): the temperature's LR the package default, the entropy in the critics' target (classic
+  # SAC); no critic-only warm-up
+  # 10x below the package default 1e-3
+  entropy_lr: 1.0e-4
+  backup_entropy: true
+  # the base alone until env step 10k (share 0), the policy on every env from step 10001 (H = 1)
+  progressive_exploration_start: 10000
+  progressive_exploration_steps: 1
+  random_timesteps: 0
+  state_preprocessor: demo
+  demo_transitions: data/resfit_square/raw_demos.pt
+  demo_storage: sample
+  # no demos in any batch: a window past the run's end (the package refuses an empty window while demo_transitions
+  # is set, and the frozen normalizer needs the file), so demo rows are never sampled
+  demo_sampling_start: 1000000000
+  demo_sampling_end: 1000000001
+  demo_batch_shared: false
+  save_memory_with_checkpoints: false
+  cuda_graph: true
+
+# TD3's networks (configs/methods/resfit.yaml: 2 x 1024 ReLU, LayerNorm, the actor's last layer zero); SAC's log std
+# chosen as Policy Decorator's (DAWN's): state-dependent, tanh-bounded to [-5, 2], so the zero head starts it at -1.5
+model:
+  actor:
+    use_state_dependent_std: true
+    log_std_bound: tanh
+    min_log_std: -5.0
+    max_log_std: 2.0
