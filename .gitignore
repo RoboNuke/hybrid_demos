@@ -7,3 +7,7 @@ wandb/
 *.eval
 *.parquet
 data_analysis/cache/
+
+# generated, not tracked
+data/
+logs/
