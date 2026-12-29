@@ -1,0 +1,19 @@
+# explore_final / can: base 1 (bc_can_s1), condition resfit, 3 RL seeds (agents).
+# ResFiT's exploration as the method has it (the foundation's noise).
+base: _foundation.yaml
+
+wandb:
+  # = launch_train's {group_prefix}_{stem} with --group_prefix explore_final
+  group: explore_final_can_resfit_b1
+  display_group: can_resfit
+  tags:
+    - task_can
+    - cond_resfit
+    - base_seed_1
+    - explore_final
+
+base_policy:
+  base_run: runs/explore_base_training/bc_can_s1/bc_can_s1_a0
+
+ddpg:
+  demo_transitions: data/explore_final/can/raw_demos_b1.pt

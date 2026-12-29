@@ -1,0 +1,105 @@
+# explore_final / one_leg (the leading _ keeps launch_train from submitting this file on its own): the exploration test.
+# ResFiT's residual TD3 on each of the three explore_testing one_leg bases (BC on 70% of the demos, split seed = base seed,
+# runs/explore_base_training/bc_one_leg_s<n>), two conditions that differ ONLY in the exploration noise:
+#   one_leg_resfit_b<n>   ResFiT's noise as the method has it
+#   one_leg_exp-fn_b<n>   the exploration function fitted to base n's 30% held-out demos (step 3 of the plan)
+# One launch config = one base x one condition x 3 RL seeds (3 agents of one env each: a single-robot budget), its own
+# wandb group / run dir / run names (explore_final_<stem>), shown on wandb under one group per task x condition
+# (wandb.display_group: one_leg_resfit / one_leg_exp-fn) and tagged task / condition / base seed / agent.
+# Task settings (ResFiT's method; discount 0.995, n-step 5, memory 300k, noise 0.025 (ResFiT/_foundation)); 900000 env steps per agent; a checkpoint every 10 full episodes (10 x 1000 steps).
+#   python launchers/launch_train.py configs/experiments/explore_final/one_leg --project exploration_final_testing \
+#       --group_prefix explore_final
+base:
+  - ../../../base/fb_one_leg.yaml
+  - ../../../methods/resfit.yaml
+
+experiment:
+  seed: 42
+  num_agents: 3
+
+wandb:
+  entity: hur
+  project: exploration_final_testing
+  # each agent's run also tagged agent_<i>: the RL seed within its job
+  agent_tags: true
+
+task:
+  cfg:
+    scene:
+      num_envs: 3
+    # evals and training run every episode to its end: no no-progress reset
+    furniture:
+      phase_hold_steps: 5
+      stall_steps_insert: 0
+      stall_steps_screw: 0
+
+trainer:
+  learner: ddpg
+  # stop and continue (the package's trainer.resume): the slot at <group dir>/resume/state.pt, written with every
+  # checkpoint and on SIGTERM; launching the same config again continues from it
+  resume: true
+  total_timesteps: 900000
+  checkpoint_interval: 10000
+  write_interval: 1000
+  success_window: 10
+  best_by: success
+
+base_policy:
+  enabled: true
+  base_warm_start: false
+
+additive_residual:
+  enabled: true
+
+# the observation without parts 2-4 and the obstacle (as ResFiT/_foundation); the base's binary parallel-jaw gripper
+# (dim 9) sent as is, the residual on [pos 3, rot6d 6]: added to the base's absolute target as numbers (ResFiT's
+# arithmetic), the rotation logged as residual/{roll,pitch,yaw}
+drop_columns:
+  enabled: true
+  observation:
+    - - 25
+      - 52
+    - - 61
+      - 63
+  action:
+    - 9
+
+ddpg:
+  state_preprocessor: demo
+  demo_storage: sample
+  demo_sampling_start: 0
+  demo_sampling_end: 1000000000
+  demo_batch_shared: true
+  save_memory_with_checkpoints: false
+  discount_factor: 0.995
+  n_step: 5
+  cuda_graph: true
+  # one residual for the whole task (no phase routes); the phase still labels the logs
+  std_by_label: eval_state/phase/id
+  std_label_names:
+    - corner
+    - grasp
+    - insert
+    - screw
+    - success
+  metrics_by_label:
+    - residual/position_mm
+    - residual/rot_deg
+    - residual/roll
+    - residual/pitch
+    - residual/yaw
+  warmup_noise:
+    target_scale: 0.025
+  train_noise:
+    scale: 0.025
+
+memory:
+  memory_size: 300000
+
+# SLURM's warning signal to the batch shell (the job script exec's the container, so there is no job step for the
+# default form to reach): SIGTERM 300 s before the walltime, the run saves its resume slot and ends
+hpc:
+  signal: B:TERM@300
+
+# hpc.time / hpc.mem: NOT set yet (the chain's defaults stand); set from the hpc timing runs (step 6 of the plan). A
+# "???" here would not fail: OmegaConf's merge keeps the base layer's value under a missing one.

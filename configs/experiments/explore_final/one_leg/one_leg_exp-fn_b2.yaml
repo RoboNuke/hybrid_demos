@@ -1,0 +1,31 @@
+# explore_final / one_leg: base 2 (bc_one_leg_s2), condition exp-fn, 3 RL seeds (agents).
+# The exploration function fitted to this base's 30% held-out demos; pending until step 3 fills it in (the markers below fail validation).
+base: _foundation.yaml
+
+wandb:
+  # = launch_train's {group_prefix}_{stem} with --group_prefix explore_final
+  group: explore_final_one_leg_exp-fn_b2
+  display_group: one_leg_exp-fn
+  tags:
+    - task_one_leg
+    - cond_exp-fn
+    - base_seed_2
+    - explore_final
+
+base_policy:
+  base_run: runs/explore_base_training/bc_one_leg_s2/bc_one_leg_s2_a0
+
+ddpg:
+  demo_transitions: data/explore_final/one_leg/raw_demos_b2.pt
+  train_noise:
+    scale: registered
+    # the critics' target smoothing keeps ResFiT's std (r units): only the exploration noise changes
+    target_scale: 0.025
+  # ResFiT's warm-up or the function's: the Square ablation decides. Not "???" (a merge would keep the method's 0.2
+  # under it): a string the learner's validation rejects, so this config cannot run until it is set
+  warmup_noise:
+    scale: pending-square-ablation
+
+# the function's form and per-base fit (step 3); a name residual_noise's validation rejects until then
+residual_noise:
+  mode: pending-step-3

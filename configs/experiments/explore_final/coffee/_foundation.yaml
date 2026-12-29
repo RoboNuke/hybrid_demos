@@ -1,0 +1,122 @@
+# explore_final / coffee (the leading _ keeps launch_train from submitting this file on its own): the exploration test.
+# ResFiT's residual TD3 on each of the three explore_testing coffee bases (BC on 70% of the demos, split seed = base seed,
+# runs/explore_base_training/bc_coffee_s<n>), two conditions that differ ONLY in the exploration noise:
+#   coffee_resfit_b<n>   ResFiT's noise as the method has it
+#   coffee_exp-fn_b<n>   the exploration function fitted to base n's 30% held-out demos (step 3 of the plan)
+# One launch config = one base x one condition x 3 RL seeds (3 agents of one env each: a single-robot budget), its own
+# wandb group / run dir / run names (explore_final_<stem>), shown on wandb under one group per task x condition
+# (wandb.display_group: coffee_resfit / coffee_exp-fn) and tagged task / condition / base seed / agent.
+# Task settings (scale 1.2, r +-0.2, actor lr 1e-6, discount 0.995, n-step 5, memory 300k); 500000 env steps per agent; a checkpoint every 10 full episodes (10 x 400 steps).
+#   python launchers/launch_train.py configs/experiments/explore_final/coffee --project exploration_final_testing \
+#       --group_prefix explore_final
+base:
+  - ../../../methods/resfit.yaml
+  - ../../resfit_coffee/_foundation.yaml
+
+experiment:
+  seed: 42
+  num_agents: 3
+
+wandb:
+  entity: hur
+  project: exploration_final_testing
+  # each agent's run also tagged agent_<i>: the RL seed within its job
+  agent_tags: true
+
+task:
+  cfg:
+    scene:
+      num_envs: 3
+
+trainer:
+  learner: ddpg
+  # stop and continue (the package's trainer.resume): the slot at <group dir>/resume/state.pt, written with every
+  # checkpoint and on SIGTERM; launching the same config again continues from it
+  resume: true
+  total_timesteps: 500000
+  checkpoint_interval: 4000
+  write_interval: 1000
+  success_window: 10
+
+base_policy:
+  enabled: true
+  base_warm_start: false
+
+additive_residual:
+  enabled: true
+
+ddpg:
+  state_preprocessor: demo
+  demo_storage: sample
+  demo_sampling_start: 0
+  demo_sampling_end: 1000000000
+  demo_batch_shared: true
+  save_memory_with_checkpoints: false
+
+# the exp-fn conditions' exploration noise (residual_noise.mode: knn_table in their launch configs; unused by resfit's):
+# the std of the demo residual (executed - base) of the k = 200 nearest of the base's held-out demo frames, over these
+# features, tabulated on a grid by scripts/build_knn_table.py (each launch config's knn_table.path) and interpolated
+# every acting step. No phases
+residual_noise:
+  knn_table:
+    k: 200
+    # 100 x 100 over the two distances (as the other tasks), 50 over the lid angle (a small part of the task)
+    grid:
+      - 100
+      - 100
+      - 50
+    range_quantile: 1.0
+    scale_features: true
+    split: test
+    drop_first_frame: true
+    points:
+      - name: eef_right
+        pos:
+          - 0
+          - 3
+      - name: eef_left
+        pos:
+          - 18
+          - 21
+      # the pod
+      - name: obj
+        pos:
+          - 36
+          - 39
+      # the pod holder: the machine's position (its free joint) plus (0, 0.1061, 0.0635) in the machine's
+      # frame (read from the sim; its qpos quaternion is w, x, y, z)
+      - name: goal
+        pos:
+          - 43
+          - 46
+        offset:
+          - 0.0
+          - 0.1061
+          - 0.0635
+        quat:
+          - 46
+          - 50
+        quat_order: wxyz
+    features:
+      - name: eef_obj_dist
+        type: min_distance
+        a:
+          - eef_right
+          - eef_left
+        b: obj
+      - name: obj_goal_dist
+        type: distance
+        a: obj
+        b: goal
+      # the machine lid's hinge angle (rad)
+      - name: lid_angle
+        type: obs
+        column: 50
+
+# SLURM's warning signal to the batch shell (the job script exec's the container, so there is no job step for the
+# default form to reach): SIGTERM 300 s before the walltime, the run saves its resume slot and ends
+hpc:
+  signal: B:TERM@300
+
+# hpc.time / hpc.mem: NOT set yet (the chain's defaults stand); set from the hpc timing runs (step 6 of the plan). A
+# "???" here would not fail: OmegaConf's merge keeps the base layer's value under a missing one.

@@ -1,0 +1,32 @@
+# explore_final / square: base 3 (bc_square_s3), condition exp-fn-resfit-warmup (the warm-up ablation: exp-fn with ResFiT's
+# warm-up), 3 RL seeds (agents).
+# The exploration function: the kNN std table of this base's 30% held-out demos (residual_noise below).
+base: _foundation.yaml
+
+wandb:
+  # = launch_train's {group_prefix}_{stem} with --group_prefix explore_final
+  group: explore_final_square_exp-fn-resfit-warmup_b3
+  display_group: square_exp-fn-resfit-warmup
+  tags:
+    - task_square
+    - cond_exp-fn-resfit-warmup
+    - base_seed_3
+    - explore_final
+
+base_policy:
+  base_run: runs/explore_base_training/bc_square_s3/bc_square_s3_a0
+
+ddpg:
+  demo_transitions: data/explore_final/square/raw_demos_b3.pt
+  train_noise:
+    scale: registered
+    # the critics' target smoothing keeps ResFiT's std (r units): only the exploration noise changes
+    target_scale: 0.05
+  # the warm-up ablation: ResFiT's warm-up (the method's uniform noise at r's midpoint), the function's noise after it
+
+# the kNN std table of this base's held-out demos (the foundation's residual_noise.knn_table settings):
+#   python scripts/build_knn_table.py --config configs/experiments/explore_final/square/square_exp-fn-resfit-warmup_b3.yaml
+residual_noise:
+  mode: knn_table
+  knn_table:
+    path: data/explore_final/square/knn_table_b3.pt

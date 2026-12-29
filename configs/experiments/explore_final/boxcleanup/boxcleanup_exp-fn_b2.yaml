@@ -1,0 +1,35 @@
+# explore_final / boxcleanup: base 2 (bc_boxcleanup_s2), condition exp-fn, 3 RL seeds (agents).
+# The exploration function: the kNN std table of this base's 30% held-out demos (residual_noise below).
+base: _foundation.yaml
+
+wandb:
+  # = launch_train's {group_prefix}_{stem} with --group_prefix explore_final
+  group: explore_final_boxcleanup_exp-fn_b2
+  display_group: boxcleanup_exp-fn
+  tags:
+    - task_boxcleanup
+    - cond_exp-fn
+    - base_seed_2
+    - explore_final
+
+base_policy:
+  base_run: runs/explore_base_training/bc_boxcleanup_s2/bc_boxcleanup_s2_a0
+
+ddpg:
+  demo_transitions: data/explore_final/boxcleanup/raw_demos_b2.pt
+  train_noise:
+    scale: registered
+    # the critics' target smoothing keeps ResFiT's std (r units): only the exploration noise changes
+    target_scale: 0.05
+  # the warm-up acts with the function too: N(0, s) per dim at r's midpoint (the method's center: mid, no actor yet, as
+  # ResFiT's uniform warm-up); its critic warm-up smoothing stays the method's
+  warmup_noise:
+    distribution: gaussian
+    scale: registered
+
+# the kNN std table of this base's held-out demos (the foundation's residual_noise.knn_table settings):
+#   python scripts/build_knn_table.py --config configs/experiments/explore_final/boxcleanup/boxcleanup_exp-fn_b2.yaml
+residual_noise:
+  mode: knn_table
+  knn_table:
+    path: data/explore_final/boxcleanup/knn_table_b2.pt
