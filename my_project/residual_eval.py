@@ -155,6 +155,14 @@ def _numbered_checkpoints(directory: Path) -> Dict[int, Path]:
     return found
 
 
+def _display_group(wandb_cfg: Any) -> str:
+    """``wandb.display_group``, or "" for a config without it (a resolved config saved before the field existed)."""
+    try:
+        return str(wandb_cfg.get("display_group") or "") if hasattr(wandb_cfg, "get") else str(getattr(wandb_cfg, "display_group", "") or "")
+    except Exception:  # noqa: BLE001 -- a struct config without the key
+        return ""
+
+
 # ---------------------------------------------------------------------- the run's agents
 def agent_dirs(run_dir: Path, run_names: Sequence[str]) -> List[Path]:
     """The agent directories ``--run`` names, in slot order.
@@ -661,7 +669,8 @@ class _AgentSink:
             return wandb.init(
                 entity=cfg.wandb.entity,
                 project=cfg.wandb.project,
-                group=cfg.wandb.group,
+                # the training runs' wandb group: wandb.display_group when set (a run saved before the field has none)
+                group=_display_group(cfg.wandb) or cfg.wandb.group,
                 name=self.run_name,
                 id=run_id,
                 resume="allow",
