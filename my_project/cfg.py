@@ -803,8 +803,9 @@ class BCCfg:
     #: stop after the first rollout whose success rate is above this (its checkpoint saved first, as the best one);
     #: null: no success limit
     stop_success_rate: Optional[float] = None
-    #: stop after this many rollouts in a row whose success rate is each below the rollout before (2: two
-    #: consecutive decreases); actor_chkpt_best_success_rate.pt holds the best up to then. null: never
+    #: stop after this many rollouts in a row whose success rate is each no higher than the rollout before (3: three
+    #: consecutive rollouts without an increase), counted only once some rollout has succeeded (an untrained base's
+    #: 0% rollouts never count); actor_chkpt_best_success_rate.pt holds the best up to then. null: never
     stop_success_drops: Optional[int] = None
     #: keep (and upload to wandb) only actor_chkpt_best_success_rate.pt: written at the first
     #: rollout, then overwritten only when a rollout's success rate beats the best so far. No

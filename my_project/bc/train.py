@@ -20,7 +20,8 @@ gradient-step count, to one wandb run (``experiment.num_agents`` must be 1):
   ``rollout/``.
 
 Training stops early after ``bc.max_hours`` of wall-clock time, after the first rollout above
-``bc.stop_success_rate``, or after ``bc.stop_success_drops`` rollouts in a row each below the one before, if set.
+``bc.stop_success_rate``, or after ``bc.stop_success_drops`` rollouts in a row each no higher than the one before (counted once a
+rollout has succeeded at all), if set.
 
 Checkpoints go to ``<run dir>/checkpoints/`` and each one is uploaded to the run's files as
 it is written (same name, so a rewrite replaces it): ``actor_chkpt_last.pt`` every epoch,
@@ -322,7 +323,7 @@ def _train(args, overrides, setup, app_launcher) -> int:
     stopper = EarlyStopper(bc.early_stop_patience, bc.early_stop_smooth)
     best_test_loss, best_success_rate = math.inf, 0.0
     saved_best = False
-    last_rate, drops = None, 0  # bc.stop_success_drops: the previous rollout's success rate, decreases in a row
+    last_rate, drops = None, 0  # bc.stop_success_drops: the previous rollout's success rate, non-increases in a row
     global_step = 0
     print(
         f"[train_bc] {num_epochs} epochs x {bc.steps_per_epoch} steps, batch {bc.batch_size}; "
@@ -385,7 +386,9 @@ def _train(args, overrides, setup, app_launcher) -> int:
                     )
                     policy.reset()
                     rate = float(epoch_log["success_rate"])
-                    drops = drops + 1 if last_rate is not None and rate < last_rate else 0
+                    # a rollout no higher than the one before, once some rollout has succeeded (an untrained base's
+                    # 0% -> 0% -> 0% never counts)
+                    drops = drops + 1 if last_rate is not None and best_success_rate > 0 and rate <= last_rate else 0
                     last_rate = rate
                     # only-best keeps a checkpoint from the first rollout on, even at 0%
                     first = bc.save_only_best_ckpt and not saved_best
@@ -440,7 +443,7 @@ def _train(args, overrides, setup, app_launcher) -> int:
                 print(f"[train_bc] early stop at epoch {epoch + 1}", flush=True)
                 break
             if bc.stop_success_drops is not None and drops >= bc.stop_success_drops:
-                print(f"[train_bc] {drops} rollouts in a row each below the one before (bc.stop_success_drops) at "
+                print(f"[train_bc] {drops} rollouts in a row each no higher than the one before (bc.stop_success_drops) at "
                       f"epoch {epoch + 1}; best {100 * best_success_rate:.1f}%", flush=True)
                 break
             if is_eval and reached:
