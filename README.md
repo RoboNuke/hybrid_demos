@@ -627,6 +627,14 @@ for the fit on the position and ResFiT's fixed std on the rotation):
 then adds `s`-sized noise) and in r units for the scaled one (`r * base` multiplies it by the base). The warm-up's is
 `warmup_scale * s`. The target smoothing keeps the ddpg section's numbers (`target_scale` must then be set).
 
+**Building the kNN table** (`scripts/build_knn_table.py`, `my_project/wrappers/residual_policy/knn_table.py`): give it the
+residual launch config; it reads the raw demo file (`ddpg.demo_transitions`), the base's BC split, and
+`residual_noise.knn_table`'s settings, and writes `residual_noise.knn_table.path`:
+
+```bash
+python scripts/build_knn_table.py --config configs/experiments/explore_final/square/square_exp-fn_b1.yaml
+```
+
 **Fitting the MLP** (`scripts/fit_noise_std.py`, `my_project/noise_fit.py`): give it the residual experiment and a
 demo dataset; it builds the raw demo episodes (the base's action planned at every frame, as `make_raw_demos.py`
 does), runs every frame through the run's own wrappers into the learner's transitions, and fits a 2 x 256 ReLU MLP
@@ -657,6 +665,15 @@ python scripts/fit_noise_std.py --config configs/experiments/can_compare/can_add
 | `residual_noise.mlp.input` | str | `"residual"` | the MLP's input: `residual` (the agent's observation) or `base` (the observation the base policy is given, read from its wrapper each step) |
 | `residual_noise.mlp.gain` | float | `1.0` | times the predicted std (> 0; no refit) |
 | `residual_noise.constant.r` | float \| list[float] | `0.05` | the `constant` source's `s`, in r units (what the noise adds to the actor's action, ResFiT's 0.05), one number or one per action dim (>= 0); never divided by the residual's scale. The warm-up's is `warmup_scale` times it |
+| `residual_noise.knn_table.path` | str \| null | `null` | the `knn_table` source's lookup table (`scripts/build_knn_table.py`); required with `mode: knn_table`. Refused when its features, action width or base (run, checkpoint, planning settings, task) are not this run's. The source: each row's features from its observation, their grid position (clamped: past the demos' range, the edge's value), the table interpolated multilinearly; `s` in the sent action's units (the additive residual only) |
+| `residual_noise.knn_table.points` | list[dict] | `[]` | named 3D points read from the agent's observation, each `{name, ...}`: `{name, pos: [start, stop]}`, `{name, const: [x, y, z]}`, `{name, pos, offset: [x, y, z]}`, or `{name, pos, offset, quat: [start, stop], quat_order: wxyz \| xyzw}` (the offset in that orientation's frame). A list, not a dict: the training config is merged in struct mode, which refuses new keys in a dict field |
+| `residual_noise.knn_table.features` | list[dict] | `[]` | the table's inputs in order, each `{name, type, ...}`: `distance` `{a, b}` `\|a - b\|`; `min_distance` `{a: [point, ...], b}` the closest of several points to `b`; `obs` `{column}` one observation column (raw units) |
+| `residual_noise.knn_table.k` | int | `200` | builder: each grid point's value is the std of the residuals (executed - base) of its k nearest demo frames |
+| `residual_noise.knn_table.grid` | list[int] | `[]` | builder: grid points per feature, one number (>= 2) per feature |
+| `residual_noise.knn_table.range_quantile` | float | `1.0` | builder: the grid spans this central quantile of each feature over the demo frames (1.0: min to max) |
+| `residual_noise.knn_table.scale_features` | bool | `true` | builder: each feature divided by its std over the demo frames before the neighbour distances (features in different units weigh alike) |
+| `residual_noise.knn_table.split` | str | `"test"` | builder: the demo frames, this part of the base's BC split (`test`, the episodes it never trained on; `train`; `unused`) of the run's raw demo file (`ddpg.demo_transitions`) |
+| `residual_noise.knn_table.drop_first_frame` | bool | `true` | builder: leave each episode's frame 0 out (robosuite's first observation carries stale object-relative values) |
 
 **The critic is asymmetric** on a Forge task: Forge gives the env a critic state (`task.cfg.state_order`: true peg and
 hole poses, joint positions, gains, ...), which the base policy wrapper keeps for the critics while the actor sees the

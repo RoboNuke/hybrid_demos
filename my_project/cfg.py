@@ -603,6 +603,41 @@ class ConstantNoiseCfg:
 
 
 @dataclass
+class KnnTableNoiseCfg:
+    """``residual_noise.knn_table`` (``my_project/wrappers/residual_policy/knn_table.py``): the noise scale per action dim
+    from a lookup table of the demos' residual std over state features, built offline (``scripts/build_knn_table.py``)
+    and interpolated online. Every field but ``path`` is the builder's; the run reads the features from the table and
+    checks them against ``points`` / ``features`` here."""
+
+    #: the table file; required with ``mode: knn_table``
+    path: Optional[str] = None
+    #: named 3D points read from the agent's observation, a list of ``{name, ...}``: ``{name, pos: [start, stop]}``,
+    #: ``{name, const: [x, y, z]}``, ``{name, pos, offset: [x, y, z]}`` or ``{name, pos, offset, quat: [start, stop],
+    #: quat_order: wxyz | xyzw}`` (the offset in that orientation's frame). A list, not a dict: the training config is
+    #: merged in struct mode, which refuses new keys in a dict field; a layer that sets it replaces the whole list
+    points: List[Any] = field(default_factory=list)
+    #: the table's input features in order, each ``{name, type, ...}``: ``distance`` ``{a, b}`` ``|a - b|``;
+    #: ``min_distance`` ``{a: [point, ...], b}`` the closest of several points to ``b``; ``obs`` ``{column}`` one column
+    features: List[Any] = field(default_factory=list)
+    #: neighbours per grid point: each grid point's value is the std of the residuals of its k nearest demo frames
+    k: int = 200
+    #: grid points per feature (one number per feature, >= 2)
+    grid: List[int] = field(default_factory=list)
+    #: the grid spans this central quantile of each feature over the demo frames (1.0: min to max); a state past it
+    #: takes the edge's value
+    range_quantile: float = 1.0
+    #: each feature divided by its std over the demo frames before the neighbour distances (features in different
+    #: units weigh alike)
+    scale_features: bool = True
+    #: the demo frames: this part of the base's BC split ("test": the episodes it never trained on, "train", "unused")
+    split: str = "test"
+    #: leave each episode's frame 0 out (robosuite's first observation carries stale object-relative values)
+    drop_first_frame: bool = True
+
+    SPLITS = ("test", "train", "unused")
+
+
+@dataclass
 class ResidualNoiseCfg:
     """``my_project/wrappers/residual_policy/noise_scale.py``: DDPG's noise scale per env and dim from the base action or
     the observation, for a learner phase with ``ddpg.<phase>_noise.scale: registered`` (the package's
@@ -612,8 +647,8 @@ class ResidualNoiseCfg:
 
     #: "none": the noise scales are the ddpg section's numbers; else the source of ``s``, one name for every action dim or
     #: a list naming each dim's: "linear": ``|a1 * |base| + a0|``; "mlp": a fitted MLP; "constant": ``constant.r``
-    #: (r units). E.g. ``[linear, linear, linear, constant, constant, constant]``: the fit on the position, ResFiT's
-    #: fixed std on the rotation
+    #: (r units); "knn_table": a lookup table of the demos' residual std over state features (``knn_table``). E.g.
+    #: ``[linear, linear, linear, constant, constant, constant]``: the fit on the position, ResFiT's fixed std on the rotation
     mode: Any = "none"
     #: the warm-up phase's scale is this times ``s``
     warmup_scale: float = 1.0
@@ -624,8 +659,9 @@ class ResidualNoiseCfg:
     linear: LinearNoiseCfg = field(default_factory=LinearNoiseCfg)
     mlp: MlpNoiseCfg = field(default_factory=MlpNoiseCfg)
     constant: ConstantNoiseCfg = field(default_factory=ConstantNoiseCfg)
+    knn_table: KnnTableNoiseCfg = field(default_factory=KnnTableNoiseCfg)
 
-    SOURCES = ("linear", "mlp", "constant")
+    SOURCES = ("linear", "mlp", "constant", "knn_table")
     INPUTS = ("residual", "base")
     SCALED_UNITS = ("r", "sent")
 
@@ -645,7 +681,8 @@ class ResidualNoiseCfg:
                       if sec is not None and getattr(getattr(sec, phase, None), "scale", None) == "registered"]
         if not self.sources():
             if registered:
-                raise ValueError(f"{registered}.scale is registered: set residual_noise.mode (linear or mlp)")
+                raise ValueError(f"{registered}.scale is registered: set residual_noise.mode (linear, mlp, constant or "
+                                 "knn_table)")
             return
         if cfg is not None:
             if cfg.trainer.learner != "ddpg":
@@ -680,6 +717,26 @@ class ResidualNoiseCfg:
                 raise ValueError(f"residual_noise.mlp.input must be one of {self.INPUTS}, got {self.mlp.input!r}")
             if self.mlp.gain <= 0:
                 raise ValueError(f"residual_noise.mlp.gain must be > 0, got {self.mlp.gain}")
+        if "knn_table" in self.sources():
+            from my_project.wrappers.residual_policy.knn_table import check_feature_spec
+
+            kt = self.knn_table
+            if not kt.path:
+                raise ValueError("residual_noise.mode: knn_table needs residual_noise.knn_table.path "
+                                 "(scripts/build_knn_table.py)")
+            check_feature_spec(kt.points, kt.features)
+            if len(kt.grid) != len(kt.features) or any(int(g) < 2 for g in kt.grid):
+                raise ValueError(f"residual_noise.knn_table.grid: one number >= 2 per feature ({len(kt.features)}), got "
+                                 f"{list(kt.grid)}")
+            if kt.k < 1:
+                raise ValueError(f"residual_noise.knn_table.k must be >= 1, got {kt.k}")
+            if not 0 < kt.range_quantile <= 1:
+                raise ValueError(f"residual_noise.knn_table.range_quantile must be in (0, 1], got {kt.range_quantile}")
+            if kt.split not in kt.SPLITS:
+                raise ValueError(f"residual_noise.knn_table.split must be one of {kt.SPLITS}, got {kt.split!r}")
+            if cfg is not None and not cfg.additive_residual.enabled:
+                raise ValueError("residual_noise.mode: knn_table's std is in the sent action's units: the additive residual "
+                                 "(additive_residual.enabled)")
 
 
 def residual_wrappers_check(cfg: Any) -> None:

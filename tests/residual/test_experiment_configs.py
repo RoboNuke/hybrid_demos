@@ -28,7 +28,7 @@ from robonuke_rl_core.configfile import load_file_chain
 from robonuke_rl_core.learners.cfg import SACCfg
 
 from my_project.cfg import (AdditiveResidualCfg, BasePolicyCfg, BCCfg, DropColumnsCfg, EERelativeCfg, HistoryCfg,
-                            MultiplyResidualCfg, TargetTrackingCfg)
+                            MultiplyResidualCfg, ResidualNoiseCfg, TargetTrackingCfg)
 
 CONFIGS = Path(__file__).resolve().parents[2] / "configs"
 GROUP = CONFIGS / "experiments" / "resip_replica"
@@ -129,9 +129,12 @@ def _sections(path: Path):
     out = {}
     for name, cls in (("base_policy", BasePolicyCfg), ("drop_columns", DropColumnsCfg), ("target_tracking", TargetTrackingCfg),
                       ("ee_relative", EERelativeCfg), ("additive_residual", AdditiveResidualCfg),
-                      ("multiply_residual", MultiplyResidualCfg), ("ddpg", DDPGCfg), ("sac", SACCfg), ("ppo", PPOCfg)):
+                      ("multiply_residual", MultiplyResidualCfg), ("ddpg", DDPGCfg), ("sac", SACCfg), ("ppo", PPOCfg),
+                      ("residual_noise", ResidualNoiseCfg)):
         if name in merged:
-            out[name] = OmegaConf.to_object(OmegaConf.merge(OmegaConf.structured(cls), merged[name]))
+            schema = OmegaConf.structured(cls)
+            OmegaConf.set_struct(schema, True)  # as train.py's merge: new keys in a dict field are refused
+            out[name] = OmegaConf.to_object(OmegaConf.merge(schema, merged[name]))
     return out
 
 

@@ -10,7 +10,10 @@ dim's):
 * ``mlp``: an MLP fitted to the demo corrections by Gaussian NLL (``scripts/fit_noise_std.py``, :func:`fit_std_mlp`):
   ``s(x)^2`` estimates ``E[c^2 | x]``, ``c`` the demo's correction on the base, times ``mlp.gain``; ``x`` the agent's
   observation (``mlp.input: residual``) or the observation the base policy is given (``base``);
-* ``constant``: ``s = constant.r``, a fixed std in r units (ResFiT's 0.05), used as it is on every residual.
+* ``constant``: ``s = constant.r``, a fixed std in r units (ResFiT's 0.05), used as it is on every residual;
+* ``knn_table``: a lookup table of the demos' residual std over state features (the closest EEF to the object, the
+  object to its goal, ...), interpolated at each row's features (:mod:`~my_project.wrappers.residual_policy.knn_table`);
+  sent units, the additive residual's.
 
 ``linear``'s and ``mlp``'s ``s`` is in the residual's own correction units, and turned into r units -- what the package's noise adds to the actor's
 action -- by the residual's rule:
@@ -444,6 +447,11 @@ def build_noise_scale(cfg: Any, combine: Any) -> Optional[NoiseScale]:
             r = _per_dim(rn.constant.r, width, "residual_noise.constant.r", device)
             print(f"[residual_noise] dims {dims} constant: s = {r[dims].tolist()} (r units)", flush=True)
             sources.append(ConstantSource(r))
+        elif name == "knn_table":
+            sources.append(_knn_table_source(cfg, combine, width, device))
+            kt = cfg.residual_noise.knn_table
+            print(f"[residual_noise] dims {dims} knn_table ({kt.path}): features "
+                  f"{[f['name'] for f in sources[-1].features]} ({unit_name} units)", flush=True)
         elif name == "mlp":
             sources.append(_mlp_source(cfg, combine, residual, width, device))
             print(f"[residual_noise] dims {dims} mlp ({rn.mlp.input} input, {rn.mlp.path}), gain {rn.mlp.gain} "
@@ -468,3 +476,21 @@ def _mlp_source(cfg: Any, combine: Any, residual: str, width: int, device: Any) 
                           "refit it with scripts/fit_noise_std.py")
     return MlpSource(fitted["model"].to(device), rn.mlp.input, rn.mlp.gain,
                      combine.base_policy if rn.mlp.input == "base" else None)
+
+
+def _knn_table_source(cfg: Any, combine: Any, width: int, device: Any):
+    from my_project.wrappers.residual_policy.knn_table import (KnnTableSource, _plain, check_feature_spec, load_table,
+                                                               point_dict)
+
+    kt = cfg.residual_noise.knn_table
+    table = load_table(kt.path)
+    where = f"residual_noise.knn_table.path {kt.path}"
+    if table["values"].shape[0] != width:
+        raise ValueError(f"{where} holds {table['values'].shape[0]} action dims; the residual's action is {width} wide")
+    if point_dict(table["points"]) != point_dict(kt.points) or table["features"] != _plain(kt.features):
+        raise ValueError(f"{where} was built with other features than residual_noise.knn_table.points / features: "
+                         "rebuild it with scripts/build_knn_table.py")
+    check_feature_spec(table["points"], table["features"], obs_width=combine.obs_width)
+    check_raw_fingerprint(table["fingerprint"], base_fingerprint(cfg, combine), where,
+                          "rebuild it with scripts/build_knn_table.py from this base's raw demo file")
+    return KnnTableSource(table, device)
