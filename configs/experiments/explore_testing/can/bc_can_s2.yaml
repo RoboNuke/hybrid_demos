@@ -1,0 +1,15 @@
+# The can base on split 2 of the 70 / 30 split (210 episodes trained on, 90 held out), seed 2.
+#   python scripts/train_bc.py --config configs/experiments/explore_testing/can/bc_can_s2.yaml --headless
+base: _foundation.yaml
+
+experiment:
+  seed: 2
+
+wandb:
+  group: bc_can_s2
+  tags:
+    - can
+    - base
+    - base_seed_2
+    - explore_testing
+    - "210"

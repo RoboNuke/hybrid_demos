@@ -1,0 +1,15 @@
+# The one_leg base on split 1 of the 70 / 30 split (210 episodes trained on, 90 held out), seed 1.
+#   python scripts/train_bc.py --config configs/experiments/explore_testing/one_leg/bc_one_leg_s1.yaml --headless
+base: _foundation.yaml
+
+experiment:
+  seed: 1
+
+wandb:
+  group: bc_one_leg_s1
+  tags:
+    - one_leg
+    - base
+    - base_seed_1
+    - explore_testing
+    - "210"

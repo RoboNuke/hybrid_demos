@@ -1,0 +1,15 @@
+# The boxcleanup base on split 1 of the 70 / 30 split (700 episodes trained on, 300 held out), seed 1.
+#   python scripts/train_bc.py --config configs/experiments/explore_testing/boxcleanup/bc_boxcleanup_s1.yaml --headless
+base: _foundation.yaml
+
+experiment:
+  seed: 1
+
+wandb:
+  group: bc_boxcleanup_s1
+  tags:
+    - boxcleanup
+    - base
+    - base_seed_1
+    - explore_testing
+    - "700"

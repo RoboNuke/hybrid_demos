@@ -1,0 +1,84 @@
+# explore_testing / coffee (the leading _ keeps launch_train from submitting this file on its own): the base policies for
+# the exploration test. The diffusion BC recipe of resfit_coffee (bc_resfit_coffee), every model and bc value as there, except:
+#  * the demos split 70 / 30: every episode in use (bc.num_demos: null), ceil(0.3 x 1000) = 300 held out as the test
+#    set, 700 trained on; the split drawn from experiment.seed, one launch config per seed (1, 2, 3)
+#  * trained until the first rollout above 50% (bc.stop_success_rate) or 3 rollouts in a row without an increase
+#    (bc.stop_success_drops), the best rollout's checkpoint kept
+#  * its source base reached 0.36: rollouts every 5 epochs
+#  * each rollout's result printed (bc.rollout_progress), for watching the run from its log
+base: ../../../base/robosuite_coffee.yaml
+
+wandb:
+  entity: hur
+  project: explore_base_training
+
+model:
+  architecture: diffusion_unet
+  actor:
+    horizon: 16
+    n_obs_steps: 1
+    action_horizon: 8
+    num_diffusion_iters: 100
+    beta_schedule: squaredcos_cap_v2
+    prediction_type: epsilon
+    clip_sample: true
+    inference_steps: 16
+    warm_start: true
+    warm_start_timestep: 50
+    obs_clip: 3.0
+    down_dims:
+      - 256
+      - 512
+      - 1024
+    diffusion_step_embed_dim: 256
+    kernel_size: 5
+    n_groups: 8
+
+bc:
+  dataset: data/dexmg_coffee_1000
+  obs_key: observation.state
+  action_key: action
+  # every episode; ceil(test_split x 1000) = 300 of them held out
+  num_demos: null
+  test_split: 0.3
+  batch_size: 1024
+  steps_per_epoch: 1000
+  lr: 1.0e-4
+  weight_decay: 1.0e-6
+  lr_schedule: cosine
+  warmup_steps: 2000
+  max_grad_norm: 0.0
+  eval_every: 5
+  sample_every: 100
+  rollout_every: 5
+  rollout_loss_threshold: 1000.0
+  rollout_progress: true
+  max_hours: null
+  stop_success_rate: 0.5
+  stop_success_drops: 3
+  save_only_best_ckpt: true
+  normalization: per_dim
+  early_stop_patience: .inf
+  early_stop_smooth: 0.9
+  show_waypoints: false
+  action_metric_groups: null
+
+eval:
+  num_rollouts: 50
+  deterministic: true
+  save_state: false
+  record: false
+
+task:
+  cfg:
+    scene:
+      num_envs: 50
+
+trainer:
+  learner: diffusion_bc
+  total_timesteps: 100000
+  write_interval: 100
+  checkpoint_interval: 10000
+
+hpc:
+  train_script: scripts/train_bc.py
