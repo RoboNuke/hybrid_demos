@@ -14,7 +14,8 @@ re-planned) as fields every wrapper above reads, and lays the observations out t
 It steps the env with the action it is given (the env's own) and logs the size of the correction, that action
 against the base's (``residual/position_mm``, ``residual/rot_deg`` or ``residual/yaw_deg``, by the task's action layout,
 :func:`~my_project.families.action_layout`), and per direction ``residual/{x,y,z}`` (mm) and, for an axis-angle
-rotation, ``residual/{rx,ry,rz}`` (deg): each dim's ``|sent - base|``.
+rotation, ``residual/{rx,ry,rz}`` (deg): each dim's ``|sent - base|``; for a rot6d rotation, ``residual/{roll,pitch,yaw}``
+(deg): the residual rotation ``R_base^T R_sent`` (the base target's frame) as |roll|, |pitch|, |yaw|.
 """
 
 from __future__ import annotations
@@ -26,12 +27,15 @@ import gymnasium as gym
 import torch
 
 __all__ = ["BasePolicy", "base_source", "base_run_dir", "load_base_policy", "override_base", "find_wrapper",
-           "POS_DIRECTIONS", "ROT_DIRECTIONS"]
+           "POS_DIRECTIONS", "ROT_DIRECTIONS", "RPY_DIRECTIONS"]
 
 #: the per-direction correction metrics' names, ``residual/<name>``: the position dims (mm) and an axis-angle rotation's
 #: (deg)
 POS_DIRECTIONS = ("x", "y", "z")
 ROT_DIRECTIONS = ("rx", "ry", "rz")
+#: a rot6d rotation's per-direction correction metrics (deg): the residual rotation's roll, pitch and yaw in the base
+#: target's frame
+RPY_DIRECTIONS = ("roll", "pitch", "yaw")
 
 
 def base_source(cfg: Any) -> str:
@@ -178,7 +182,7 @@ class BasePolicy(gym.Wrapper):
         """The sent action against the base's, by the task's action layout: position (mm, an action in controller units
         scaled to metres first), rotation (deg: axis-angle, the angle between two rot6d targets, or a quaternion delta's)
         or yaw (deg)."""
-        from my_project.wrappers.pose_math import rot6d_angle_deg
+        from my_project.wrappers.pose_math import rot6d_angle_deg, rot6d_to_mat, rpy_of
 
         layout = self.layout
         correction = sent - base
@@ -199,6 +203,12 @@ class BasePolicy(gym.Wrapper):
         elif "rot6d" in layout:
             r6 = layout["rot6d"]
             metrics["residual/rot_deg"] = rot6d_angle_deg(base[:, r6], sent[:, r6])
+            # per direction, the correction's roll / pitch / yaw (deg): the rotation from the base's target to the sent
+            # one in the base target's own (tool) frame, R_base^T R_sent, as R = Rz(yaw) Ry(pitch) Rx(roll)
+            relative = rot6d_to_mat(base[:, r6]).transpose(-1, -2) @ rot6d_to_mat(sent[:, r6])
+            rpy = rpy_of(relative).abs() * (180.0 / torch.pi)
+            for k, name in enumerate(RPY_DIRECTIONS):
+                metrics[f"residual/{name}"] = rpy[:, k].contiguous()
         else:
             q = correction[:, layout["quat_xyzw"]]
             metrics["residual/rot_deg"] = 2.0 * torch.atan2(q[:, 0:3].norm(dim=-1), q[:, 3].abs()) * (180.0 / torch.pi)
