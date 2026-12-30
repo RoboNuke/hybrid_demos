@@ -487,7 +487,7 @@ scaled (multiplied, the gripper the base's) and additive with adaptive explorati
 | field | default (Can) | meaning |
 |---|---|---|
 | `seed` | 42 | NumPy's global seed at construction (robosuite 1.5.1's placement samplers draw from it) |
-| `scene.num_envs` | 1 | robosuite envs, stepped one after another on the CPU |
+| `scene.num_envs` | 1 | robosuite envs, stepped one after another on the CPU (in this process, or in `num_workers` blocks) |
 | `env_name` | `PickPlaceCan` | the robosuite env (`robosuite.make`'s `env_name`) |
 | `robots` | `[Panda]` | its robots (ResFiT's `ENV_ROBOTS`); the first one's default composite controller, a composite IK's input frame set to `world` |
 | `import_module` | `""` | a module imported before making it (`dexmimicgen` registers the DexMimicGen envs) |
@@ -497,6 +497,7 @@ scaled (multiplied, the gripper the base's) and additive with adaptive explorati
 | `lite_physics` | true | robosuite's `lite_physics` (ResFiT leaves robosuite's default) |
 | `obs_keys` | `[robot0_eef_pos, robot0_eef_quat, robot0_gripper_qpos, object]` | the observation's terms in order (`object`, `object_joints`: above; `can_colour`: TwoArmCanSortRandom's can, 1 red / 0 blue, which bin counts as success) |
 | `terminate_on_success` | true | end the episode on the step the task succeeds (ResFiT's `terminated = reward == 1`) |
+| `num_workers` | 0 | subprocesses stepping the envs side by side, each a contiguous block of them (spawned; at most `scene.num_envs`); each worker's NumPy generator is seeded from this process's at construction, at `seed` and at every unseeded full reset, so a seeded run repeats and a resumed run's restored NumPy state reaches them; 0 steps them all in this process. An entry script must keep its run under `if __name__ == "__main__"` (spawn re-imports it) |
 | `observation_space` | 23 | the observation's width; the env checks it against `obs_keys` |
 | `action_space` | 7 | the controller's input width; the env checks it against robosuite's |
 | `state_space` | 0 | no critic state of its own |
