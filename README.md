@@ -127,6 +127,13 @@ logs offline instead of crashing.
 | field | type | default | what it does |
 | --- | --- | --- | --- |
 | `demo.reward_scale` | float | `1.0` | example field of the example section — replace with your project's |
+| `in_job_watch.eval_config` | str | `""` | the watchers' eval config, for `scripts/train_with_watchers.py` (set as `hpc.train_script`: the training job runs `scripts/train.py` plus one `watch_residual_eval.py` per agent, in follow mode); required by that script, ignored by training |
+| `in_job_watch.trainer_cpus` | int | `4` | CPUs pinned to the trainer, the first of the job's (the job's CPUs ordered so a core's hardware threads stay together: every block is whole cores) |
+| `in_job_watch.cpus_per_watcher` | int | `4` | CPUs pinned to each watcher, also its env workers (`task.cfg.num_workers`); the job needs `trainer_cpus` + agents x this (`hpc.cpus`) |
+| `in_job_watch.num_envs` | int | `100` | each watcher's envs, all in one round; must divide by `cpus_per_watcher` |
+| `in_job_watch.num_rollouts` | int | `100` | each watcher's episodes per checkpoint (`eval.num_rollouts`) |
+| `in_job_watch.out_name` | str | `""` | the watchers' `--out_name` (`""`: `eval_watch`); each watcher logs to `<agent>/<out_name>/watcher.log` |
+| `in_job_watch.drain_minutes` | int | `60` | after the trainer exits 0, how long the watchers may take to finish the checkpoints still pending; a watcher with nothing pending is stopped. A failed trainer or SIGTERM stops them at once (a relaunch resumes trainer and watchers); a failed watcher is restarted up to 3 times while training runs |
 
 ## The Forge demo recorder's fields
 

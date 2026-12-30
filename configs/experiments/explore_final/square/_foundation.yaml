@@ -108,6 +108,22 @@ residual_noise:
 # default form to reach): SIGTERM 300 s before the walltime, the run saves its resume slot and ends
 hpc:
   signal: B:TERM@300
+  # the job trains and evaluates: scripts/train_with_watchers.py runs scripts/train.py plus one watcher per seed
+  # (in_job_watch below), the trainer on 4 CPUs and each watcher on 4 -> 16 CPUs; 3 watchers + trainer peaked at 65 GB
+  # on Square (dgx2, 2026-12-30)
+  train_script: scripts/train_with_watchers.py
+  cpus: 16
+  mem: 80G
+  time: 0-12:00:00
+  # every training GPU (the RTX 6000s and the MIG node left out)
+  partitions: dgxh,dgx2,tiamat,ampere
+  constraint: "(h100&vram80g)|h200|v100|l40s|a40"
 
-# hpc.time / hpc.mem: NOT set yet (the chain's defaults stand); set from the hpc timing runs (step 6 of the plan). A
-# "???" here would not fail: OmegaConf's merge keeps the base layer's value under a missing one.
+# one watcher per seed inside the training job (my_project/train_with_watchers.py): 4 env workers, 100 envs = 100
+# episodes per checkpoint in one round
+in_job_watch:
+  eval_config: configs/eval/residual_watch_robosuite_agent.yaml
+  trainer_cpus: 4
+  cpus_per_watcher: 4
+  num_envs: 100
+  num_rollouts: 100

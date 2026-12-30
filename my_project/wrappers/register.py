@@ -71,8 +71,8 @@ def register_residual() -> None:
     from robonuke_rl_core.learners.sac import (register_action_bound, register_critic_action, register_demo_loader,
                                                register_neutral_action, register_noise_scale)
 
-    from my_project.cfg import (AdditiveResidualCfg, BasePolicyCfg, DropColumnsCfg, EERelativeCfg, MultiplyResidualCfg,
-                                RelativeActionCfg, ResidualNoiseCfg, TargetTrackingCfg)
+    from my_project.cfg import (AdditiveResidualCfg, BasePolicyCfg, DropColumnsCfg, EERelativeCfg, InJobWatchCfg,
+                                MultiplyResidualCfg, RelativeActionCfg, ResidualNoiseCfg, TargetTrackingCfg)
     from my_project.wrappers.residual_policy.demos import residual_demo_loader
 
     register_section("base_policy", BasePolicyCfg)
@@ -83,6 +83,7 @@ def register_residual() -> None:
     register_section("additive_residual", AdditiveResidualCfg)
     register_section("multiply_residual", MultiplyResidualCfg)
     register_section("residual_noise", ResidualNoiseCfg)
+    register_section("in_job_watch", InJobWatchCfg)  # scripts/train_with_watchers.py
     register_critic_action(residual_critic_action)
     register_noise_scale(residual_noise_scale)
     register_neutral_action(residual_neutral_action)

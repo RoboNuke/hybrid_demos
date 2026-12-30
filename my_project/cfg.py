@@ -1167,3 +1167,33 @@ class RecordCfg:
             raise ValueError(f"record.axis_signs must be four of +1 / -1, got {list(self.axis_signs)}")
         if self.success_hold_steps < 0 or self.num_episodes < 0:
             raise ValueError("record.success_hold_steps and record.num_episodes must be >= 0")
+
+
+@dataclass
+class InJobWatchCfg:
+    """``in_job_watch`` (``scripts/train_with_watchers.py``, set as ``hpc.train_script``): the training job runs one
+    checkpoint watcher per agent beside the trainer, each pinned to its own CPUs with that many env workers
+    (``task.cfg.num_workers``). Read only by that script; training ignores it."""
+
+    #: the watchers' eval config (``scripts/watch_residual_eval.py --eval_config``); required by that script
+    eval_config: str = ""
+    #: CPUs pinned to the trainer, the first of the job's (whole cores where the node has hardware threads)
+    trainer_cpus: int = 4
+    #: CPUs pinned to each watcher, also its env workers; the job needs trainer_cpus + agents x this (hpc.cpus)
+    cpus_per_watcher: int = 4
+    #: each watcher's envs (task.cfg.scene.num_envs), all stepped in one round
+    num_envs: int = 100
+    #: each watcher's episodes per checkpoint (eval.num_rollouts)
+    num_rollouts: int = 100
+    #: the watchers' --out_name ("" -> eval_watch)
+    out_name: str = ""
+    #: after the trainer ends, how long the watchers may take to finish the checkpoints still pending
+    drain_minutes: int = 60
+
+    def validate(self, cfg: Any) -> None:
+        for name in ("trainer_cpus", "cpus_per_watcher", "num_envs", "num_rollouts", "drain_minutes"):
+            if getattr(self, name) < 1:
+                raise ValueError(f"in_job_watch.{name} must be >= 1, got {getattr(self, name)}")
+        if self.num_envs % self.cpus_per_watcher:
+            raise ValueError(f"in_job_watch.num_envs ({self.num_envs}) must divide by cpus_per_watcher "
+                             f"({self.cpus_per_watcher}): each worker steps the same number of envs")
